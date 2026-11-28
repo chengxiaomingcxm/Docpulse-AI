@@ -95,3 +95,12 @@ $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe tests\test_phase4.py
 .\.venv\Scripts\python.exe tests\test_phase5.py
 ```
+
+---
+
+## 企业定制与联系
+
+如需针对特定行业单据（报关单、医疗理赔单、采购订单、ERP/飞书/钉钉对接或私有化部署）进行定制开发，欢迎联系：
+
+- **邮箱**：[blackcctv@icloud.com](mailto:blackcctv@icloud.com)
+- **Telegram**：[@XiaoMing_Cheng](https://t.me/XiaoMing_Cheng)

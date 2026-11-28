@@ -153,6 +153,9 @@ docpulse-ai/
 
 ---
 
-## Custom Enterprise Adaptation
+## Custom Enterprise Adaptation & Contact
 
-Need this workbench customized for your business documents (customs declarations, medical claims, purchase orders, ERP/SAP/Feishu/Airtable connectors, or on-premise deployment)? Feel free to reach out or open an issue.
+Need this workbench customized for your business documents (customs declarations, medical claims, purchase orders, ERP/SAP/Feishu/Airtable connectors, or on-premise deployment)?
+
+- **Email**: [blackcctv@icloud.com](mailto:blackcctv@icloud.com)
+- **Telegram**: [@XiaoMing_Cheng](https://t.me/XiaoMing_Cheng)
