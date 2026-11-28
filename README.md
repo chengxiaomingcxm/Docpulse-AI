@@ -1,0 +1,136 @@
+# DocPulse AI — Intelligent Document Extraction & Human-in-the-Loop Review Workbench
+
+[![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
+[![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
+![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
+![FastAPI](https://img.shields.io/badge/Backend-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
+![AI Engines](https://img.shields.io/badge/AI-Gemini%20Vision%20%2B%20DeepSeek-8b5cf6)
+![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
+
+**DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real-world business workflows — invoices, commercial contracts, resumes, freight waybills, and custom industry documents.
+
+Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
+
+---
+
+## Key Highlights
+
+- **Visual Source Grounding (Bidirectional BBox Sync)**
+  - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right.
+  - Click any extracted field → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
+- **Hybrid Multi-Model AI Routing (`Gemini` + `DeepSeek` + `Zero-Key Demo`)**
+  - **Gemini Vision (`gemini-2.5-flash`)**: Native multimodal PDF/image extraction with normalized 2D bounding boxes (`[ymin, xmin, ymax, xmax]`), refined with PyMuPDF character-level precision on digital PDFs.
+  - **DeepSeek (`deepseek-chat`)**: Cost-effective structured extraction on digital PDFs with automatic source-quote coordinate grounding.
+  - **Zero-Friction Demo Mode**: Auto-generates realistic English & Chinese commercial PDFs (SaaS Invoice, 2-page MSA Contract, Tech Resume) with intentional low-confidence flags so clients can test the full workflow immediately without API keys.
+- **Human-in-the-Loop Diff Audit & Power-User Shortcuts**
+  - Live inline red/green Diff comparison (`AI Original` → `Human Fix`), single-field one-click revert, verification checkboxes, and dedicated **Diff Audit** view.
+  - Keyboard shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft) and full status lifecycle (`In Review` → `Approved & Locked` / `Rejected` / `Unlock`).
+- **Custom Schema Template Builder**
+  - Visual no-code schema editor to create, clone, and manage custom extraction templates for any vertical (includes a 1-click *International Air Waybill / Logistics* starter draft).
+- **Batch Queue, Styled Excel Export & ERP Webhook Integration**
+  - Drag & drop multiple PDFs/images at once with live progress queue, mobile browser camera capture support, and multi-select batch export to **2-sheet styled Excel (`.xlsx`: Extracted Data + Diff Audit Trail)**, **UTF-8 BOM CSV**, and **JSON**.
+  - Built-in Webhook push console with JSON payload preview, simulated ERP endpoint, live HTTP POST delivery, and delivery logs.
+- **ROI & Prompt Tuning Analytics Dashboard**
+  - Tracks first-pass AI field accuracy (derived from human Diffs), estimated labor time saved, token cost, latency by model, and **Most Frequently Corrected Fields** to guide prompt iteration.
+- **Full English / Chinese Bilingual Support (`?lang=en` / `?lang=zh`)**
+  - Instant UI & commercial sample PDF switching for both international and Chinese enterprise clients.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    A["PDF / Image Upload<br/>(Batch & Mobile Camera)"] --> B["PyMuPDF Renderer<br/>& Text-Layer Parser"]
+    B --> C{"AI Engine Router"}
+    C -->|"Scanned / Vision"| D["Gemini Vision<br/>(2D BBox Grounding)"]
+    C -->|"Digital PDF / Low Cost"| E["DeepSeek LLM<br/>(Quote Coordinate Lookup)"]
+    C -->|"Instant Demo"| F["Bilingual Commercial<br/>Sample Engine"]
+    D & E & F --> G["Split-Screen Workbench<br/>(Bidirectional BBox Highlight)"]
+    G --> H["Human-in-the-Loop Review<br/>(Inline Diff + Approval Lock)"]
+    H --> I["Styled Excel / CSV / JSON<br/>& ERP Webhook Push"]
+    H --> J["ROI & Prompt Tuning<br/>Analytics Dashboard"]
+```
+
+---
+
+## Quick Start
+
+### Option 1: Docker One-Command Private Deployment (Recommended for Production)
+
+```bash
+# 1. Optional: configure your Gemini / DeepSeek API keys
+cp backend/.env.example backend/.env
+
+# 2. Build & start single-container full-stack app (FastAPI serves built React SPA)
+docker compose up -d --build
+```
+
+Open **http://localhost:8000/?lang=en** (English) or **http://localhost:8000/?lang=zh** (Chinese).
+
+### Option 2: Local Development
+
+**Prerequisites**: Python 3.11+ and Node.js 20+.
+
+```bash
+# Backend
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload --port 8000
+```
+
+```bash
+# Frontend (in a second terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+- Frontend Dev Server: `http://localhost:5173`
+- Backend Swagger API Docs: `http://127.0.0.1:8000/docs`
+- Windows users can also double-click `start-dev.bat` at the repository root.
+
+---
+
+## Environment Variables (`backend/.env`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` | `""` | Google Gemini API key (multimodal PDF/image + 2D BBox extraction) |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
+| `DEEPSEEK_API_KEY` | `""` | DeepSeek API key (digital PDF text extraction + coordinate grounding) |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model ID |
+| `ENABLE_DEMO_MODE` | `true` | Enables zero-key bilingual commercial sample demos |
+
+---
+
+## Project Structure
+
+```text
+docpulse-ai/
+├── backend/
+│   ├── app/
+│   │   ├── api/            # health, templates, documents, exports, analytics
+│   │   ├── services/       # pdf_parser, extractor (Gemini/DeepSeek/Demo), demo_samples
+│   │   ├── models.py       # SQLAlchemy ORM (Template, Document, Extraction, WebhookLog)
+│   │   ├── schemas.py      # Pydantic v2 contracts
+│   │   └── main.py         # FastAPI app + production SPA hosting
+│   └── tests/              # End-to-end tests across all phases
+├── frontend/
+│   └── src/
+│       ├── components/     # IntakeView, WorkbenchView, DocumentCanvas, TemplatesView, AnalyticsView, WebhookModal
+│       ├── i18n/           # Bilingual EN/ZH dictionary & localized schema labels
+│       └── lib/api.ts      # Typed API client
+├── Dockerfile              # Multi-stage single-container production build
+├── docker-compose.yml      # Private deployment orchestration
+└── start-dev.bat           # Windows one-click dev launcher
+```
+
+---
+
+## Custom Enterprise Adaptation
+
+Need this workbench customized for your business documents (customs declarations, medical claims, purchase orders, ERP/SAP/Feishu/Airtable connectors, or on-premise deployment)? Feel free to reach out or open an issue.

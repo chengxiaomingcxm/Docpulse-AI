@@ -1,0 +1,77 @@
+# DocPulse AI — 智能文档提取与人工校对工作台
+
+[![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
+[![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
+![React 19](https://img.shields.io/badge/前端-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
+![FastAPI](https://img.shields.io/badge/后端-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
+![AI 引擎](https://img.shields.io/badge/多模态-Gemini%20视觉%20%2B%20DeepSeek-8b5cf6)
+![Docker](https://img.shields.io/badge/部署-单容器一键私有化部署-2496ed)
+
+**DocPulse AI** 是一套面向企业真实生产场景的 **AI 智能文档提取（IDP）与人工校对（Human-in-the-Loop）全栈工作台**，适用于财务发票、商业合同、候选人简历、跨境物流运单及各类非标行业单据。
+
+区别于市面上常见的对话套壳 Demo，本项目完整打通了企业级落地闭环：**多模态结构化提取 → 原文坐标高亮定位 → 低置信度预警 → 人工红绿 Diff 校对与审核锁定 → 双 Sheet 专业 Excel / CSV / ERP Webhook 推送 → ROI 与准确率观测看板**。
+
+---
+
+## 核心功能亮点
+
+1. **左右分屏 + 双向原文坐标联动（BBox Grounding）**
+   - 左侧高清多页文档画布（支持 `55%–200%` 缩放、适应宽度、全部框/单框切换），右侧结构化动态表单。
+   - 点击右侧字段 → 左侧**自动跨页跳转、居中并脉冲高亮**对应原文；点击左侧任意彩色定位框 → 右侧自动聚焦对应输入框。
+   - 高亮框随校对状态实时变色：**蓝色**（高置信度）、**琥珀虚线**（低置信度预警）、**翠绿色**（已确认）、**紫色**（已人工修订）。
+2. **Gemini + DeepSeek + 免 Key 演示三引擎路由**
+   - **Gemini 视觉引擎（默认主力）**：原生多模态解析 PDF/图片并输出 2D 边界框坐标，电子 PDF 自动叠加 PyMuPDF 字符级坐标精修。
+   - **DeepSeek 文本回溯引擎**：低成本抽取电子版 PDF 关键字段与原文摘录，精准反查原文坐标。
+   - **内置双语商业样本引擎**：免 API Key 即可一键生成高仿真中英文发票、2 页商业合同与简历 PDF，随时用于客户演示。
+3. **人工 Diff 校对闭环与高频效率快捷键**
+   - 修改任意字段实时展示红底删除线（AI 原值）→ 绿底高亮（人工修正），支持单字段一键还原、审核备注、独立 **Diff 审计** 视图。
+   - 支持高频快捷键：`Alt+↓` 跳到下一个待复核字段、`Ctrl+Enter` 确认并跳转、`Ctrl+S` 保存草稿。
+4. **可视化自定义模板编辑器**
+   - 无需改代码即可新建、克隆、编辑任意行业单据 Schema，内置 **「一键载入行业草稿：跨境物流运单」** 快捷模板。
+5. **批量队列、双 Sheet Excel 导出与 Webhook 企业集成**
+   - 支持一次拖拽多份文件批量解析、手机浏览器直接拍照采集上传、任务列表批量勾选导出 **Excel (`.xlsx`，含结构化明细表 + 人工 Diff 审计表)**、防乱码 **CSV**、**JSON**。
+   - 内置 Webhook 推送弹窗，支持标准 JSON 预览、模拟 ERP 推送与真实 HTTP POST 对接及推送日志记录。
+6. **ROI 质量与成本观测看板**
+   - 基于人工 Diff 真实反推 **AI 首次字段准确率**、预估节省人工工时、Token 成本与耗时，并自动聚合 **高频人工纠错字段** 指导团队迭代 Prompt。
+7. **完整中英双语切换**
+   - 顶部一键切换 `中文 / EN`，支持通过 `?lang=en` 链接直接向海外客户展示纯英文版与英文商业样本。
+
+---
+
+## 快速启动
+
+### 方式一：Docker 一键私有化部署（推荐交付客户使用）
+
+```bash
+# 1. 可选：配置你的 Gemini / DeepSeek API Key（不配也可跑内置演示模式）
+cp backend/.env.example backend/.env
+
+# 2. 单容器构建并启动（FastAPI 自动托管前端构建产物）
+docker compose up -d --build
+```
+
+启动后访问：
+- 中文版：`http://localhost:8000/?lang=zh`
+- 英文版：`http://localhost:8000/?lang=en`
+
+### 方式二：Windows / 本地开发启动
+
+1. 复制 `backend/.env.example` 为 `backend/.env`，按需填入 `GEMINI_API_KEY` / `DEEPSEEK_API_KEY`。
+2. Windows 下直接双击根目录 `start-dev.bat` 即可同时启动前后端：
+   - 前端页面：`http://localhost:5173`
+   - 后端 Swagger 文档：`http://127.0.0.1:8000/docs`
+
+---
+
+## 自动化测试验收
+
+```bash
+cd backend
+# Windows PowerShell
+$env:PYTHONPATH="."
+.\.venv\Scripts\python.exe tests\test_phase0.py
+.\.venv\Scripts\python.exe tests\test_phase1.py
+.\.venv\Scripts\python.exe tests\test_phase3.py
+.\.venv\Scripts\python.exe tests\test_phase4.py
+.\.venv\Scripts\python.exe tests\test_phase5.py
+```

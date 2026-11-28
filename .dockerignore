@@ -1,0 +1,13 @@
+.git
+.gitignore
+**/__pycache__
+**/.venv
+**/node_modules
+frontend/dist
+backend/.env
+backend/storage/docpulse.db
+backend/storage/uploads/*
+backend/storage/pages/*
+backend/storage/samples/*
+data/
+*.log

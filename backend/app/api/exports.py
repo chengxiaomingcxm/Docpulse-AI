@@ -1,0 +1,421 @@
+"""数据导出（Excel / CSV / JSON）与企业 Webhook 推送集成接口。"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Literal
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.database import get_db
+from app.models import Document, WebhookLog
+
+
+router = APIRouter(prefix="/api/exports", tags=["导出与集成"])
+
+
+class ExportDownloadRequest(BaseModel):
+    """单份或批量导出请求。"""
+
+    document_ids: list[str] = Field(..., min_length=1)
+    format: Literal["xlsx", "csv", "json"] = "xlsx"
+    include_audit: bool = True
+
+
+class WebhookPushRequest(BaseModel):
+    """Webhook 推送请求。"""
+
+    document_id: str
+    target_url: str = Field(..., min_length=4, max_length=500)
+    simulate: bool = False
+
+
+class WebhookLogOut(BaseModel):
+    """Webhook 推送日志响应。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    document_id: str
+    target_url: str
+    status_code: int
+    success: bool
+    response_excerpt: str
+    created_at: datetime
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _load_documents_for_export(db: Session, document_ids: list[str]) -> list[Document]:
+    stmt = (
+        select(Document)
+        .options(joinedload(Document.template), joinedload(Document.extraction))
+        .where(Document.id.in_(document_ids))
+        .order_by(Document.created_at.desc())
+    )
+    docs = list(db.scalars(stmt).all())
+    if not docs:
+        raise HTTPException(status_code=404, detail="未找到可导出的文档记录")
+    return docs
+
+
+def _build_document_payload(doc: Document) -> dict[str, Any]:
+    """构建标准结构化输出 Payload（用于 JSON 导出与 Webhook 推送）。"""
+    ext = doc.extraction
+    fields_list = (ext.reviewed_fields if ext else []) or []
+    fields_dict = {item["key"]: item.get("value", "") for item in fields_list}
+    return {
+        "document_id": doc.id,
+        "filename": doc.filename,
+        "template_id": doc.template_id,
+        "template_name": doc.template.name if doc.template else doc.template_id,
+        "status": doc.status,
+        "provider": doc.provider,
+        "model_name": doc.model_name,
+        "page_count": doc.page_count,
+        "accuracy_score": ext.accuracy_score if ext else None,
+        "modified_fields_count": ext.modified_fields_count if ext else 0,
+        "reviewer_note": ext.reviewer_note if ext else "",
+        "created_at": _ensure_utc(doc.created_at).isoformat() if doc.created_at else None,
+        "reviewed_at": _ensure_utc(doc.reviewed_at).isoformat() if doc.reviewed_at else None,
+        "data": fields_dict,
+        "fields_detail": fields_list,
+        "diff_records": ext.diff_records if ext else [],
+    }
+
+
+def _collect_field_columns(docs: list[Document]) -> list[tuple[str, str]]:
+    """汇总所有待导出文档涉及的字段列（保持首次出现顺序），返回 [(key, label)]。"""
+    seen: dict[str, str] = {}
+    for doc in docs:
+        ext = doc.extraction
+        for item in (ext.reviewed_fields if ext else []) or []:
+            k = str(item.get("key", ""))
+            if k and k not in seen:
+                seen[k] = str(item.get("label") or k)
+    return list(seen.items())
+
+
+@router.post("/download")
+def export_documents(
+    payload: ExportDownloadRequest,
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """单份或批量导出提取结果为 Excel (.xlsx) / CSV / JSON 文件。"""
+    docs = _load_documents_for_export(db, payload.document_ids)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    if payload.format == "json":
+        body = {
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "count": len(docs),
+            "documents": [_build_document_payload(doc) for doc in docs],
+        }
+        raw = json.dumps(body, ensure_ascii=False, indent=2).encode("utf-8")
+        return StreamingResponse(
+            io.BytesIO(raw),
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.json"'
+            },
+        )
+
+    field_cols = _collect_field_columns(docs)
+
+    if payload.format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        headers = [
+            "Document ID",
+            "Filename",
+            "Template",
+            "Status",
+            "AI Accuracy (%)",
+            "Human Edits",
+            *[f"{label} ({key})" for key, label in field_cols],
+            "Reviewer Note",
+        ]
+        writer.writerow(headers)
+
+        for doc in docs:
+            ext = doc.extraction
+            val_map = {
+                item["key"]: item.get("value", "")
+                for item in ((ext.reviewed_fields if ext else []) or [])
+            }
+            acc_pct = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+            writer.writerow(
+                [
+                    doc.id,
+                    doc.filename,
+                    doc.template.name if doc.template else doc.template_id,
+                    doc.status,
+                    acc_pct,
+                    ext.modified_fields_count if ext else 0,
+                    *[val_map.get(key, "") for key, _ in field_cols],
+                    ext.reviewer_note if ext else "",
+                ]
+            )
+
+        # 使用 UTF-8 with BOM 防止 Windows Excel 直接打开 CSV 出现中文乱码
+        raw_bytes = buf.getvalue().encode("utf-8-sig")
+        return StreamingResponse(
+            io.BytesIO(raw_bytes),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.csv"'
+            },
+        )
+
+    # Excel (.xlsx)：专业商业级双 Sheet 导出（结构化数据表 + 人工 Diff 审计表）
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Extracted_Data"
+
+    header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    header_font = Font(color="FFFFFF", bold=True, size=10)
+    zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+
+    headers = [
+        "Document ID",
+        "Filename",
+        "Template",
+        "Status",
+        "Engine",
+        "AI Accuracy",
+        "Human Edits",
+        *[label for _, label in field_cols],
+        "Reviewer Note",
+    ]
+    ws.append(headers)
+    for col_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 24
+    ws.freeze_panes = "A2"
+
+    for row_idx, doc in enumerate(docs, start=2):
+        ext = doc.extraction
+        val_map = {
+            item["key"]: item.get("value", "")
+            for item in ((ext.reviewed_fields if ext else []) or [])
+        }
+        acc_str = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+        row_values = [
+            doc.id,
+            doc.filename,
+            doc.template.name if doc.template else doc.template_id,
+            doc.status,
+            doc.provider,
+            acc_str,
+            ext.modified_fields_count if ext else 0,
+            *[val_map.get(key, "") for key, _ in field_cols],
+            ext.reviewer_note if ext else "",
+        ]
+        ws.append(row_values)
+        if row_idx % 2 == 1:
+            for col_idx in range(1, len(headers) + 1):
+                ws.cell(row=row_idx, column=col_idx).fill = zebra_fill
+
+    # 自适应列宽
+    for col_idx in range(1, len(headers) + 1):
+        col_letter = get_column_letter(col_idx)
+        max_len = max(
+            len(str(ws.cell(row=r, column=col_idx).value or ""))
+            for r in range(1, ws.max_row + 1)
+        )
+        ws.column_dimensions[col_letter].width = min(42, max(13, max_len + 4))
+
+    # Sheet 2：人工 Diff 变更审计日志
+    if payload.include_audit:
+        ws_audit = wb.create_sheet(title="Diff_Audit_Trail")
+        audit_headers = [
+            "Document ID",
+            "Filename",
+            "Field Key",
+            "Field Label",
+            "AI Original Value",
+            "Human Corrected Value",
+            "Edited At (UTC)",
+        ]
+        ws_audit.append(audit_headers)
+        for col_idx in range(1, len(audit_headers) + 1):
+            cell = ws_audit.cell(row=1, column=col_idx)
+            cell.fill = PatternFill(start_color="4C1D95", end_color="4C1D95", fill_type="solid")
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        ws_audit.row_dimensions[1].height = 24
+        ws_audit.freeze_panes = "A2"
+
+        for doc in docs:
+            ext = doc.extraction
+            for diff in (ext.diff_records if ext else []) or []:
+                ws_audit.append(
+                    [
+                        doc.id,
+                        doc.filename,
+                        diff.get("key", ""),
+                        diff.get("label", ""),
+                        diff.get("old_value", ""),
+                        diff.get("new_value", ""),
+                        diff.get("edited_at", ""),
+                    ]
+                )
+
+        for col_idx in range(1, len(audit_headers) + 1):
+            col_letter = get_column_letter(col_idx)
+            max_len = max(
+                len(str(ws_audit.cell(row=r, column=col_idx).value or ""))
+                for r in range(1, ws_audit.max_row + 1)
+            )
+            ws_audit.column_dimensions[col_letter].width = min(46, max(16, max_len + 4))
+
+    out_stream = io.BytesIO()
+    wb.save(out_stream)
+    out_stream.seek(0)
+
+    return StreamingResponse(
+        out_stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.xlsx"'
+        },
+    )
+
+
+@router.get("/webhook-preview/{document_id}")
+def preview_webhook_payload(
+    document_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """预览即将推送到企业 ERP / CRM / 飞书多维表格的标准 Webhook JSON Payload。"""
+    docs = _load_documents_for_export(db, [document_id])
+    return {
+        "event": "document.extraction.ready",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "payload": _build_document_payload(docs[0]),
+    }
+
+
+@router.post("/webhook", response_model=WebhookLogOut)
+async def push_document_webhook(
+    req: WebhookPushRequest,
+    db: Session = Depends(get_db),
+) -> WebhookLogOut:
+    """将结构化提取结果以标准 JSON 推送至目标 Webhook URL（支持内置模拟 ERP 端点与真实 HTTP POST）。"""
+    docs = _load_documents_for_export(db, [req.document_id])
+    doc = docs[0]
+    url = req.target_url.strip()
+
+    body = {
+        "event": "document.extraction.ready",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "payload": _build_document_payload(doc),
+    }
+
+    is_mock_scheme = url.startswith("mock://")
+    status_code = 0
+    success = False
+    excerpt = ""
+
+    if req.simulate or is_mock_scheme:
+        status_code = 200
+        success = True
+        excerpt = json.dumps(
+            {
+                "ok": True,
+                "mode": "simulated",
+                "message": "ERP/CRM Webhook endpoint accepted structured document payload",
+                "ingested_fields": len(body["payload"]["data"]),
+                "document_id": doc.id,
+            },
+            ensure_ascii=False,
+        )
+    else:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise HTTPException(
+                status_code=400,
+                detail="请输入有效的 http://、https:// 或 mock:// Webhook 地址",
+            )
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    url,
+                    json=body,
+                    headers={"User-Agent": "DocPulse-AI-Webhook/1.0"},
+                )
+            status_code = resp.status_code
+            success = 200 <= resp.status_code < 300
+            excerpt = (resp.text or f"HTTP {resp.status_code}")[:400]
+        except Exception as exc:
+            status_code = 0
+            success = False
+            excerpt = f"Network error: {str(exc)[:300]}"
+
+    log = WebhookLog(
+        id=f"wh_{uuid.uuid4().hex[:10]}",
+        document_id=doc.id,
+        target_url=url,
+        status_code=status_code,
+        success=success,
+        response_excerpt=excerpt,
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(log)
+
+    return WebhookLogOut(
+        id=log.id,
+        document_id=log.document_id,
+        target_url=log.target_url,
+        status_code=log.status_code,
+        success=log.success,
+        response_excerpt=log.response_excerpt,
+        created_at=_ensure_utc(log.created_at),  # type: ignore[arg-type]
+    )
+
+
+@router.get("/webhook-logs", response_model=list[WebhookLogOut])
+def list_webhook_logs(
+    document_id: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> list[WebhookLogOut]:
+    """查询 Webhook 推送历史日志。"""
+    stmt = select(WebhookLog).order_by(WebhookLog.created_at.desc()).limit(limit)
+    if document_id:
+        stmt = stmt.where(WebhookLog.document_id == document_id)
+    logs = list(db.scalars(stmt).all())
+    return [
+        WebhookLogOut(
+            id=item.id,
+            document_id=item.document_id,
+            target_url=item.target_url,
+            status_code=item.status_code,
+            success=item.success,
+            response_excerpt=item.response_excerpt,
+            created_at=_ensure_utc(item.created_at),  # type: ignore[arg-type]
+        )
+        for item in logs
+    ]

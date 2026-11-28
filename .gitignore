@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+backend/.env
+backend/storage/docpulse.db
+backend/storage/uploads/*
+backend/storage/pages/*
+backend/storage/samples/*
+!backend/storage/uploads/.gitkeep
+!backend/storage/pages/.gitkeep
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

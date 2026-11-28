@@ -1,0 +1,211 @@
+import {
+  ArrowLeft,
+  BarChart3,
+  Cpu,
+  FileText,
+  Languages,
+  Layers,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
+import { useI18n } from '../i18n';
+import type { NavTab, SystemStatus } from '../types';
+
+interface HeaderProps {
+  status: SystemStatus | null;
+  activeNav: NavTab;
+  inWorkbench: boolean;
+  templateCount: number;
+  onSelectNav: (tab: NavTab) => void;
+  onBackHome: () => void;
+  onRefresh: () => void;
+  refreshing?: boolean;
+}
+
+export function Header({
+  status,
+  activeNav,
+  inWorkbench,
+  templateCount,
+  onSelectNav,
+  onBackHome,
+  onRefresh,
+  refreshing = false,
+}: HeaderProps) {
+  const { locale, setLocale, t } = useI18n();
+
+  return (
+    <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur border-b border-slate-200 px-3 lg:px-5 flex items-center justify-between gap-2 shrink-0">
+      <div className="flex items-center gap-3 min-w-0">
+        {inWorkbench ? (
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {t('backToList')}
+          </button>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={() => {
+            onBackHome();
+            onSelectNav('workspace');
+          }}
+          className="flex items-center gap-2.5 text-left cursor-pointer shrink-0"
+        >
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-sm sm:text-base tracking-tight text-slate-900">
+              DocPulse AI
+            </span>
+          </div>
+        </button>
+
+        {/* 主导航切换：文档工作台 | 提取模板 */}
+        <nav className="hidden md:flex items-center gap-1 ml-2 pl-3 border-l border-slate-200">
+          <button
+            type="button"
+            onClick={() => {
+              onBackHome();
+              onSelectNav('workspace');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeNav === 'workspace'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {t('navWorkspace')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onBackHome();
+              onSelectNav('templates');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeNav === 'templates'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            {t('navTemplates', { count: templateCount })}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onBackHome();
+              onSelectNav('analytics');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeNav === 'analytics'
+                ? 'bg-indigo-50 text-indigo-700'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            {t('navAnalytics')}
+          </button>
+        </nav>
+      </div>
+
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {status && (
+          <div className="hidden xl:flex items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              {t('serviceOnline')}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+                status.providers.gemini.configured
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-slate-50 text-slate-500 border-slate-200'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              Gemini{' '}
+              {status.providers.gemini.configured
+                ? t('configuredShort')
+                : t('unconfiguredShort')}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+                status.providers.deepseek.configured
+                  ? 'bg-violet-50 text-violet-700 border-violet-200'
+                  : 'bg-slate-50 text-slate-500 border-slate-200'
+              }`}
+            >
+              DeepSeek{' '}
+              {status.providers.deepseek.configured
+                ? t('configuredShort')
+                : t('unconfiguredShort')}
+            </span>
+          </div>
+        )}
+
+        {/* 移动端快捷切换模板页 */}
+        <button
+          type="button"
+          onClick={() => {
+            onBackHome();
+            onSelectNav(activeNav === 'templates' ? 'workspace' : 'templates');
+          }}
+          className="md:hidden inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700"
+        >
+          <Layers className="w-3.5 h-3.5" />
+        </button>
+
+        {/* 中英双语一键切换胶囊 */}
+        <div
+          className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px] font-semibold"
+          role="group"
+          aria-label="Language switcher"
+        >
+          <span className="px-1.5 text-slate-400 hidden sm:inline-flex">
+            <Languages className="w-3.5 h-3.5" />
+          </span>
+          <button
+            type="button"
+            onClick={() => setLocale('zh')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer ${
+              locale === 'zh'
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            中文
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocale('en')}
+            className={`px-2 py-1 rounded-md transition cursor-pointer ${
+              locale === 'en'
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            EN
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition cursor-pointer"
+          title={t('refreshTooltip')}
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span className="hidden sm:inline">{t('refresh')}</span>
+        </button>
+      </div>
+    </header>
+  );
+}

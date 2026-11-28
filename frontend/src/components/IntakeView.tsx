@@ -1,0 +1,634 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Clock,
+  Cpu,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Play,
+  Scale,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+  UserCheck,
+  XCircle,
+} from 'lucide-react';
+import { useI18n } from '../i18n';
+import type {
+  BatchUploadItem,
+  DemoSampleInfo,
+  DocumentListItem,
+  ExportFormat,
+  SelectableProvider,
+  SystemStatus,
+  Template,
+} from '../types';
+
+interface IntakeViewProps {
+  status: SystemStatus | null;
+  templates: Template[];
+  demoCatalog: DemoSampleInfo[];
+  documents: DocumentListItem[];
+  busyMessage: string | null;
+  batchQueue: BatchUploadItem[];
+  exporting: boolean;
+  onUploadFiles: (
+    files: File[],
+    templateId: string,
+    provider: SelectableProvider
+  ) => Promise<void>;
+  onClearBatchQueue: () => void;
+  onLoadDemo: (sampleKey: string, provider: SelectableProvider) => Promise<void>;
+  onOpenDocument: (documentId: string) => Promise<void>;
+  onDeleteDocument: (documentId: string) => Promise<void>;
+  onExportDocuments: (documentIds: string[], format: ExportFormat) => Promise<void>;
+}
+
+const SAMPLE_ICON_MAP: Record<string, typeof FileText> = {
+  invoice: FileSpreadsheet,
+  contract: Scale,
+  resume: UserCheck,
+};
+
+const SAMPLE_STYLE_MAP: Record<string, string> = {
+  invoice: 'from-blue-500/10 to-indigo-500/5 border-blue-200/80 hover:border-blue-400',
+  contract: 'from-violet-500/10 to-purple-500/5 border-violet-200/80 hover:border-violet-400',
+  resume: 'from-emerald-500/10 to-teal-500/5 border-emerald-200/80 hover:border-emerald-400',
+};
+
+export function IntakeView({
+  status,
+  templates,
+  demoCatalog,
+  documents,
+  busyMessage,
+  batchQueue,
+  exporting,
+  onUploadFiles,
+  onClearBatchQueue,
+  onLoadDemo,
+  onOpenDocument,
+  onDeleteDocument,
+  onExportDocuments,
+}: IntakeViewProps) {
+  const { locale, t, localizeTemplateName } = useI18n();
+
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    templates[0]?.id ?? 'tpl_invoice_cn'
+  );
+  const [selectedProvider, setSelectedProvider] = useState<SelectableProvider>('auto');
+  const [isDragging, setIsDragging] = useState(false);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 文档列表变化时自动过滤已不存在的勾选 ID
+  useEffect(() => {
+    const validIds = new Set(documents.map((d) => d.id));
+    setSelectedDocIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [documents]);
+
+  const effectiveTemplateId = templates.some((tpl) => tpl.id === selectedTemplateId)
+    ? selectedTemplateId
+    : (templates[0]?.id ?? 'tpl_invoice_cn');
+
+  const handleFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || busyMessage) return;
+    await onUploadFiles(Array.from(fileList), effectiveTemplateId, selectedProvider);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    void handleFiles(e.dataTransfer.files);
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedDocIds.length === documents.length) {
+      setSelectedDocIds([]);
+    } else {
+      setSelectedDocIds(documents.map((d) => d.id));
+    }
+  };
+
+  const toggleSelectOne = (docId: string) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
+    );
+  };
+
+  const formatTime = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  const getStatusBadge = (docStatus: string) => {
+    switch (docStatus) {
+      case 'reviewing':
+        return {
+          label: t('statusReviewing'),
+          className: 'bg-amber-50 text-amber-700 border-amber-200',
+        };
+      case 'approved':
+        return {
+          label: t('statusApproved'),
+          className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        };
+      case 'rejected':
+        return {
+          label: t('statusRejected'),
+          className: 'bg-rose-50 text-rose-700 border-rose-200',
+        };
+      case 'processing':
+        return {
+          label: t('statusProcessing'),
+          className: 'bg-blue-50 text-blue-700 border-blue-200',
+        };
+      case 'failed':
+        return {
+          label: t('statusFailed'),
+          className: 'bg-rose-50 text-rose-700 border-rose-200',
+        };
+      default:
+        return {
+          label: docStatus,
+          className: 'bg-slate-100 text-slate-700 border-slate-200',
+        };
+    }
+  };
+
+  const providerLabel =
+    selectedProvider === 'auto'
+      ? t('providerAutoShort')
+      : selectedProvider === 'gemini'
+        ? t('providerGeminiShort')
+        : selectedProvider === 'deepseek'
+          ? t('providerDeepseekShort')
+          : t('providerDemoShort');
+
+  const batchDoneCount = batchQueue.filter(
+    (item) => item.status === 'done' || item.status === 'error'
+  ).length;
+  const isBatchRunning = batchQueue.some(
+    (item) => item.status === 'queued' || item.status === 'uploading'
+  );
+
+  return (
+    <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-6 py-6 space-y-7">
+      {/* 顶部 Hero + 批量拖拽上传卡片 */}
+      <section className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 text-indigo-200 border border-white/15">
+                <Sparkles className="w-3.5 h-3.5" />
+                {t('heroBadge')}
+              </div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                {t('heroTitle')}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                {t('heroSubtitle')}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-slate-300 font-medium">{t('extractTemplate')}</span>
+                <select
+                  value={effectiveTemplateId}
+                  onChange={(e) => setSelectedTemplateId(e.target.value)}
+                  disabled={Boolean(busyMessage) || isBatchRunning}
+                  className="h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
+                >
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id} className="text-slate-900">
+                      {localizeTemplateName(tpl.id, tpl.name)} (
+                      {t('fieldsUnit', { count: tpl.fields_schema.length })})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-slate-300 font-medium flex items-center gap-1">
+                  <Cpu className="w-3 h-3" />
+                  {t('aiEngine')}
+                </span>
+                <select
+                  value={selectedProvider}
+                  onChange={(e) => setSelectedProvider(e.target.value as SelectableProvider)}
+                  disabled={Boolean(busyMessage) || isBatchRunning}
+                  className="h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
+                >
+                  <option value="auto" className="text-slate-900">
+                    {t('providerAuto')}
+                  </option>
+                  <option value="gemini" className="text-slate-900">
+                    {t('providerGemini')}{' '}
+                    {status?.providers.gemini.configured ? '✓' : t('noKeyTag')}
+                  </option>
+                  <option value="deepseek" className="text-slate-900">
+                    {t('providerDeepseek')}{' '}
+                    {status?.providers.deepseek.configured ? '✓' : t('noKeyTag')}
+                  </option>
+                  <option value="demo" className="text-slate-900">
+                    {t('providerDemo')}
+                  </option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* 拖拽上传区域（支持多文件批量） */}
+        <div className="p-5 sm:p-6 space-y-4">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`relative rounded-xl border-2 border-dashed p-6 sm:p-8 text-center transition ${
+              isDragging
+                ? 'border-indigo-500 bg-indigo-50/70'
+                : 'border-slate-300 bg-slate-50/70 hover:border-indigo-400 hover:bg-slate-50'
+            }`}
+          >
+            {busyMessage ? (
+              <div className="py-4 flex flex-col items-center justify-center gap-3">
+                <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+                <p className="text-sm font-medium text-slate-800">{busyMessage}</p>
+                <p className="text-xs text-slate-500">{t('processingHint')}</p>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
+                  <UploadCloud className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-slate-800">{t('dropTitle')}</p>
+                  <p className="text-xs text-slate-500">{t('dropMultiHint')}</p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={isBatchRunning}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    {t('chooseLocalFile')}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBatchRunning}
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Camera className="w-4 h-4 text-indigo-600" />
+                    {t('cameraCapture')}
+                  </button>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 多文件批量处理进度队列 */}
+          {batchQueue.length > 0 && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-indigo-900">
+                  {t('batchQueueTitle', {
+                    done: batchDoneCount,
+                    total: batchQueue.length,
+                  })}
+                </span>
+                {!isBatchRunning && (
+                  <button
+                    type="button"
+                    onClick={onClearBatchQueue}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    {t('batchClearDone')}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {batchQueue.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg bg-white border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {item.status === 'uploading' && (
+                        <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+                      )}
+                      {item.status === 'queued' && (
+                        <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                      {item.status === 'done' && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      )}
+                      {item.status === 'error' && (
+                        <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800 truncate">
+                          {item.filename}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {item.status === 'queued' && t('batchStatusQueued')}
+                          {item.status === 'uploading' && t('batchStatusUploading')}
+                          {item.status === 'done' && t('batchStatusDone')}
+                          {item.status === 'error' && (item.error || t('batchStatusError'))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {item.status === 'done' && item.documentId && (
+                      <button
+                        type="button"
+                        onClick={() => void onOpenDocument(item.documentId!)}
+                        className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold shrink-0 cursor-pointer"
+                      >
+                        {t('batchOpenItem')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 一键体验商业样本库 */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <Play className="w-4 h-4 text-indigo-600" />
+            {t('demoSectionTitle')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t('demoSectionSubtitle', { provider: providerLabel })}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {demoCatalog.map((item) => {
+            const Icon = SAMPLE_ICON_MAP[item.key] ?? FileText;
+            const style =
+              SAMPLE_STYLE_MAP[item.key] ??
+              'from-slate-50 to-white border-slate-200 hover:border-slate-400';
+            const effectiveDemoProvider: SelectableProvider =
+              selectedProvider === 'auto' &&
+              !status?.providers.gemini.configured &&
+              !status?.providers.deepseek.configured
+                ? 'demo'
+                : selectedProvider;
+
+            return (
+              <button
+                key={item.key}
+                type="button"
+                disabled={Boolean(busyMessage) || isBatchRunning}
+                onClick={() => void onLoadDemo(item.key, effectiveDemoProvider)}
+                className={`group text-left rounded-2xl p-4 bg-gradient-to-br border transition shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex flex-col justify-between gap-3 ${style}`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="w-9 h-9 rounded-xl bg-white shadow-xs border border-slate-200/80 flex items-center justify-center text-slate-700">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-white/90 text-slate-700 border border-slate-200">
+                      {item.badge}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-sm text-slate-900">{item.title}</div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{item.subtitle}</p>
+                </div>
+
+                <div className="flex items-center justify-between text-xs font-semibold text-indigo-700 pt-1">
+                  <span>{t('demoCardAction')}</span>
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 最近处理的文档任务队列（支持批量勾选导出） */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-slate-500" />
+            {t('recentTasksTitle', { count: documents.length })}
+          </h2>
+
+          {/* 批量勾选导出工具栏 */}
+          {selectedDocIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+              <span className="font-semibold text-indigo-800">
+                {t('selectedCountLabel', { count: selectedDocIds.length })}
+              </span>
+              <div className="h-3.5 w-px bg-indigo-200" />
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void onExportDocuments(selectedDocIds, 'xlsx')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition cursor-pointer disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                {t('exportExcel')}
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void onExportDocuments(selectedDocIds, 'csv')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium transition cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t('exportCsv')}
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void onExportDocuments(selectedDocIds, 'json')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium transition cursor-pointer disabled:opacity-50"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                {t('exportJson')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {documents.length === 0 ? (
+          <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-xs text-slate-500">
+            {t('recentTasksEmpty')}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                    <th className="py-3 pl-4 pr-2 w-9">
+                      <input
+                        type="checkbox"
+                        checked={
+                          documents.length > 0 &&
+                          selectedDocIds.length === documents.length
+                        }
+                        onChange={toggleSelectAll}
+                        className="rounded border-slate-300 text-indigo-600 cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3">{t('colDocName')}</th>
+                    <th className="py-3 px-3">{t('colTemplate')}</th>
+                    <th className="py-3 px-3">{t('colEngineLatency')}</th>
+                    <th className="py-3 px-3">{t('colReviewHint')}</th>
+                    <th className="py-3 px-3">{t('colStatus')}</th>
+                    <th className="py-3 px-3">{t('colTime')}</th>
+                    <th className="py-3 px-4 text-right">{t('colAction')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {documents.map((doc) => {
+                    const badge = getStatusBadge(doc.status);
+                    const checked = selectedDocIds.includes(doc.id);
+                    return (
+                      <tr
+                        key={doc.id}
+                        className={`transition cursor-pointer ${
+                          checked ? 'bg-indigo-50/40' : 'hover:bg-slate-50/80'
+                        }`}
+                        onClick={() => void onOpenDocument(doc.id)}
+                      >
+                        <td
+                          className="py-3 pl-4 pr-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSelectOne(doc.id)}
+                            className="rounded border-slate-300 text-indigo-600 cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-900">
+                          <div className="flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-indigo-500 shrink-0" />
+                            <span className="truncate max-w-56">{doc.filename}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">
+                              {t('pagesUnit', { count: doc.page_count })}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">
+                          {localizeTemplateName(doc.template_id, doc.template_name)}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
+                          {doc.provider} · {doc.processing_ms}ms
+                        </td>
+                        <td className="py-3 px-3">
+                          {doc.low_confidence_count > 0 ? (
+                            <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full text-[11px]">
+                              <AlertTriangle className="w-3 h-3" />
+                              {t('lowConfHint', { count: doc.low_confidence_count })}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 text-[11px]">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {t('allHighConf')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-medium ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-slate-400 tabular-nums">
+                          {formatTime(doc.created_at)}
+                        </td>
+                        <td
+                          className="py-3 px-4 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void onOpenDocument(doc.id)}
+                              className="px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium transition cursor-pointer"
+                            >
+                              {t('openWorkbench')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteDocument(doc.id)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                              title={t('deleteDoc')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
