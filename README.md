@@ -12,6 +12,10 @@
 Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
 
 <p align="center">
+  <a href="https://docpulse-ai-production.up.railway.app/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI split-screen workbench showing English commercial invoice visual bounding-box grounding and real-time inline red/green human Diff verification" width="100%" />
 </p>
 
