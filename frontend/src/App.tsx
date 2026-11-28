@@ -297,7 +297,13 @@ function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div
+      className={
+        activeDoc
+          ? 'h-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900'
+          : 'min-h-screen flex flex-col bg-slate-50 text-slate-900'
+      }
+    >
       <Header
         status={status}
         activeNav={activeNav}

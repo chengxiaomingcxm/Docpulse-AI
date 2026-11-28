@@ -11,6 +11,10 @@
 
 区别于市面上常见的对话套壳 Demo，本项目完整打通了企业级落地闭环：**多模态结构化提取 → 原文坐标高亮定位 → 低置信度预警 → 人工红绿 Diff 校对与审核锁定 → 双 Sheet 专业 Excel / CSV / ERP Webhook 推送 → ROI 与准确率观测看板**。
 
+<p align="center">
+  <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI 左右分屏工作台：原文坐标高亮定位与实时红绿人工 Diff 校对" width="100%" />
+</p>
+
 ---
 
 ## 核心功能亮点
@@ -35,6 +39,22 @@
    - 基于人工 Diff 真实反推 **AI 首次字段准确率**、预估节省人工工时、Token 成本与耗时，并自动聚合 **高频人工纠错字段** 指导团队迭代 Prompt。
 7. **完整中英双语切换**
    - 顶部一键切换 `中文 / EN`，支持通过 `?lang=en` 链接直接向海外客户展示纯英文版与英文商业样本。
+
+---
+
+## 界面预览（英文商业演示模式）
+
+<p align="center">
+  <img src="docs/screenshots/contract-audit.png" alt="2页英文商业合同跨页自动定位、Diff 变更审计与审核入库锁定" width="100%" />
+</p>
+
+| 上传工作台、一键商业样本与批量导出 | ERP Webhook 推送与回执日志 |
+| :---: | :---: |
+| ![首页与批量导出](docs/screenshots/intake-home.png) | ![Webhook 集成推送](docs/screenshots/webhook-push.png) |
+
+| 可视化自定义 Schema 模板编辑器 | ROI 质量、成本与 Prompt 迭代洞察看板 |
+| :---: | :---: |
+| ![自定义模板编辑器](docs/screenshots/templates-editor.png) | ![ROI 数据观测看板](docs/screenshots/roi-analytics.png) |
 
 ---
 

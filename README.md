@@ -11,6 +11,10 @@
 
 Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
 
+<p align="center">
+  <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI split-screen workbench showing English commercial invoice visual bounding-box grounding and real-time inline red/green human Diff verification" width="100%" />
+</p>
+
 ---
 
 ## Key Highlights
@@ -34,6 +38,24 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
   - Tracks first-pass AI field accuracy (derived from human Diffs), estimated labor time saved, token cost, latency by model, and **Most Frequently Corrected Fields** to guide prompt iteration.
 - **Full English / Chinese Bilingual Support (`?lang=en` / `?lang=zh`)**
   - Instant UI & commercial sample PDF switching for both international and Chinese enterprise clients.
+
+---
+
+## Cross-Page Grounding & Diff Audit Workflow
+
+<p align="center">
+  <img src="docs/screenshots/contract-audit.png" alt="DocPulse AI 2-page MSA contract cross-page jump highlighting, Diff Audit summary, and Approved locked workflow banner" width="100%" />
+</p>
+
+## Interface Preview
+
+| Intake Hub, Demo Samples & Batch Export | Enterprise ERP Webhook Push & Logs |
+| :---: | :---: |
+| ![Intake Home & Batch Export](docs/screenshots/intake-home.png) | ![Enterprise Webhook Push](docs/screenshots/webhook-push.png) |
+
+| Visual Custom Schema Template Builder | ROI Quality & Prompt Tuning Dashboard |
+| :---: | :---: |
+| ![Custom Schema Template Builder](docs/screenshots/templates-editor.png) | ![ROI Quality & Analytics Dashboard](docs/screenshots/roi-analytics.png) |
 
 ---
 
