@@ -1,14 +1,15 @@
 @echo off
 setlocal
+title DocPulse AI
 echo ====================================================
-echo   DocPulse AI - Local Dev Launcher
+echo   DocPulse AI - One-Click Local Launcher
 echo ====================================================
 
 set "ROOT=%~dp0"
 if exist "C:\Program Files\nodejs" set "PATH=C:\Program Files\nodejs;%PATH%"
 
-if exist "%ROOT%backend\.venv\Scripts\uvicorn.exe" goto check_frontend
-echo [Setup] Creating Python virtualenv and installing backend deps...
+if exist "%ROOT%backend\.venv\Scripts\uvicorn.exe" goto check_frontend_dist
+echo [Setup 1/2] Creating Python virtualenv and installing backend deps...
 pushd "%ROOT%backend"
 python -m venv .venv
 if errorlevel 1 goto err_backend
@@ -16,27 +17,28 @@ if errorlevel 1 goto err_backend
 if errorlevel 1 goto err_backend
 popd
 
-:check_frontend
-if exist "%ROOT%frontend\node_modules\.bin\vite.cmd" goto launch
-echo [Setup] Installing frontend dependencies (npm install)...
+:check_frontend_dist
+if exist "%ROOT%frontend\dist\index.html" goto launch
+echo [Setup 2/2] Building frontend UI bundle...
 pushd "%ROOT%frontend"
-call npm.cmd install
+if not exist "node_modules\.bin\vite.cmd" (
+    call npm.cmd install
+    if errorlevel 1 goto err_frontend
+)
+call npm.cmd run build
 if errorlevel 1 goto err_frontend
 popd
 
 :launch
 echo.
-echo [1/2] Starting Backend (FastAPI) at http://127.0.0.1:8000 ...
-start "DocPulse Backend" cmd /k "cd /d %ROOT%backend && .venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000"
-
-echo [2/2] Starting Frontend (Vite) at http://localhost:5173 ...
-start "DocPulse Frontend" cmd /k "set PATH=C:\Program Files\nodejs;%PATH% && cd /d %ROOT%frontend && npm.cmd run dev"
-
+echo Starting DocPulse AI at http://127.0.0.1:8000 ...
+echo Browser will open automatically in 2 seconds.
+echo Keep this window open while using the app (Press Ctrl+C to stop).
 echo.
-echo Services launched!
-echo   Frontend UI : http://localhost:5173
-echo   Swagger API : http://127.0.0.1:8000/docs
-echo.
+
+start "" /b cmd /c "timeout /t 2 /nobreak >nul && start http://127.0.0.1:8000"
+cd /d "%ROOT%backend"
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 pause
 exit /b 0
 
@@ -47,7 +49,7 @@ pause
 exit /b 1
 
 :err_frontend
-echo [ERROR] Frontend setup failed. Please ensure Node.js 20+ is installed.
+echo [ERROR] Frontend build failed. Please ensure Node.js 20+ is installed.
 popd
 pause
 exit /b 1
