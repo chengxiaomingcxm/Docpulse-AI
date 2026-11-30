@@ -20,10 +20,13 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     serviceOnline: '服务在线',
     configuredShort: '已连',
     unconfiguredShort: '未配Key',
+    byokReadyBadge: 'Model-Agnostic · BYOK 就绪',
+    byokActiveBadge: 'BYOK 已激活: {providers}',
+    byokTooltip: '支持自带 Key (BYOK)：OpenAI、Gemini、Claude 或私有化部署 (Ollama / vLLM / Azure / OpenAI 兼容接口)',
     refresh: '刷新',
     refreshTooltip: '刷新状态与列表',
 
-    heroBadge: '多模态结构化提取 · 原文坐标高亮 · 人机协同校对',
+    heroBadge: '模型无关 BYOK · 多模态提取 · 原文坐标高亮 · 人机协同校对',
     heroTitle: '上传非标单据，3 秒完成结构化提取与原文定位',
     heroSubtitle:
       '支持 PDF / 图片发票、合同、简历及自定义表单；低置信度字段自动预警，点击字段即可精准定位原文并完成人工复核。',
@@ -31,12 +34,16 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     aiEngine: 'AI 提取引擎',
     fieldsUnit: '{count}字段',
     providerAuto: '自动路由（优先已配Key，否则演示）',
-    providerGemini: 'Gemini 视觉+BBox',
-    providerDeepseek: 'DeepSeek 文本回溯',
+    providerOpenai: 'OpenAI Vision (GPT-4o)',
+    providerGemini: 'Google Gemini Vision + BBox',
+    providerClaude: 'Anthropic Claude Vision',
+    providerCustom: '私有化 / OpenAI 兼容 (Ollama · vLLM · Azure)',
     providerDemo: '内置演示引擎（免Key零延迟）',
     providerAutoShort: '自动路由',
-    providerGeminiShort: 'Gemini 视觉',
-    providerDeepseekShort: 'DeepSeek 文本',
+    providerOpenaiShort: 'OpenAI Vision',
+    providerGeminiShort: 'Gemini Vision',
+    providerClaudeShort: 'Claude Vision',
+    providerCustomShort: '私有化 / 兼容接口',
     providerDemoShort: '内置演示引擎',
     noKeyTag: '(未配Key)',
 
@@ -216,7 +223,7 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     tplDescLabel: '用途描述',
     tplDescPlaceholder: '简要说明此模板适用于哪类单据...',
     tplPromptLabel: 'AI 提取指令 (System Prompt)',
-    tplPromptPlaceholder: '给 Gemini / DeepSeek 的全局提取规则与格式要求...',
+    tplPromptPlaceholder: '给所选大模型引擎（OpenAI / Gemini / Claude / 私有化模型）的全局提取规则与格式要求...',
     tplFieldsHeader: '结构化字段 Schema ({count})',
     tplAddFieldBtn: '添加字段',
     tplFieldLabelCol: '中文展示名',
@@ -276,23 +283,30 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     serviceOnline: 'API Online',
     configuredShort: 'Ready',
     unconfiguredShort: 'No Key',
+    byokReadyBadge: 'Model-Agnostic · BYOK Ready',
+    byokActiveBadge: 'BYOK Active: {providers}',
+    byokTooltip: 'Bring Your Own Key (OpenAI, Gemini, Claude) or connect Self-Hosted LLMs (Ollama, vLLM, Azure OpenAI) for GDPR-compliant zero-egress deployment',
     refresh: 'Refresh',
     refreshTooltip: 'Refresh system status & task queue',
 
-    heroBadge: 'Multimodal Extraction · Visual BBox Grounding · Human-in-the-Loop',
+    heroBadge: 'Model-Agnostic BYOK · Visual BBox Grounding · Human-in-the-Loop',
     heroTitle: 'Upload unstructured documents for structured extraction & visual grounding in seconds',
     heroSubtitle:
       'Parse PDF & image invoices, contracts, resumes, or custom schemas. Low-confidence fields are auto-flagged with instant click-to-highlight source verification.',
     extractTemplate: 'Schema Template',
     aiEngine: 'AI Engine',
     fieldsUnit: '{count} fields',
-    providerAuto: 'Auto Route (API Key first, else Demo)',
-    providerGemini: 'Gemini Vision + BBox',
-    providerDeepseek: 'DeepSeek Text Grounding',
+    providerAuto: 'Auto Route (Configured BYOK → Demo)',
+    providerOpenai: 'OpenAI Vision (GPT-4o)',
+    providerGemini: 'Google Gemini Vision + BBox',
+    providerClaude: 'Anthropic Claude Vision',
+    providerCustom: 'Self-Hosted / OpenAI-Compatible (Ollama · vLLM · Azure)',
     providerDemo: 'Built-in Demo Engine (No Key)',
     providerAutoShort: 'Auto Route',
+    providerOpenaiShort: 'OpenAI Vision',
     providerGeminiShort: 'Gemini Vision',
-    providerDeepseekShort: 'DeepSeek Text',
+    providerClaudeShort: 'Claude Vision',
+    providerCustomShort: 'Self-Hosted / Custom',
     providerDemoShort: 'Demo Engine',
     noKeyTag: '(No Key)',
 
@@ -472,7 +486,7 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     tplDescLabel: 'Description',
     tplDescPlaceholder: 'Describe which documents this schema targets...',
     tplPromptLabel: 'AI System Prompt',
-    tplPromptPlaceholder: 'Global extraction rules and formatting constraints for Gemini / DeepSeek...',
+    tplPromptPlaceholder: 'Global extraction rules and formatting constraints for your selected LLM engine...',
     tplFieldsHeader: 'Structured Fields Schema ({count})',
     tplAddFieldBtn: 'Add Field',
     tplFieldLabelCol: 'Display Label',
@@ -598,7 +612,7 @@ const BUILTIN_FIELD_DESC_EN: Record<string, string> = {
 };
 
 function detectInitialLocale(): Locale {
-  if (typeof window === 'undefined') return 'zh';
+  if (typeof window === 'undefined') return 'en';
   const params = new URLSearchParams(window.location.search);
   const urlLang = params.get('lang');
   if (urlLang === 'en' || urlLang === 'zh') {
@@ -607,7 +621,8 @@ function detectInitialLocale(): Locale {
   }
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === 'en' || saved === 'zh') return saved;
-  return 'zh';
+  const browserLang = (window.navigator?.language || '').toLowerCase();
+  return browserLang.startsWith('zh') ? 'zh' : 'en';
 }
 
 interface I18nContextValue {

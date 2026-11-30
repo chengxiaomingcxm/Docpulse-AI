@@ -200,11 +200,15 @@ export function AnalyticsView({
             {analytics.by_provider.map((p) => {
               const ratio = Math.round((p.doc_count / maxProviderDocs) * 100);
               const barColor =
-                p.provider === 'gemini'
-                  ? 'from-blue-500 to-indigo-600'
-                  : p.provider === 'deepseek'
-                    ? 'from-violet-500 to-purple-600'
-                    : 'from-slate-500 to-slate-700';
+                p.provider === 'openai'
+                  ? 'from-emerald-500 to-teal-600'
+                  : p.provider === 'gemini'
+                    ? 'from-blue-500 to-indigo-600'
+                    : p.provider === 'claude'
+                      ? 'from-amber-500 to-orange-600'
+                      : p.provider === 'custom'
+                        ? 'from-violet-500 to-purple-600'
+                        : 'from-slate-500 to-slate-700';
 
               return (
                 <div

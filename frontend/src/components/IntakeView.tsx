@@ -175,11 +175,15 @@ export function IntakeView({
   const providerLabel =
     selectedProvider === 'auto'
       ? t('providerAutoShort')
-      : selectedProvider === 'gemini'
-        ? t('providerGeminiShort')
-        : selectedProvider === 'deepseek'
-          ? t('providerDeepseekShort')
-          : t('providerDemoShort');
+      : selectedProvider === 'openai'
+        ? t('providerOpenaiShort')
+        : selectedProvider === 'gemini'
+          ? t('providerGeminiShort')
+          : selectedProvider === 'claude'
+            ? t('providerClaudeShort')
+            : selectedProvider === 'custom'
+              ? t('providerCustomShort')
+              : t('providerDemoShort');
 
   const batchDoneCount = batchQueue.filter(
     (item) => item.status === 'done' || item.status === 'error'
@@ -239,13 +243,21 @@ export function IntakeView({
                   <option value="auto" className="text-slate-900">
                     {t('providerAuto')}
                   </option>
+                  <option value="openai" className="text-slate-900">
+                    {t('providerOpenai')}{' '}
+                    {status?.providers.openai?.configured ? '✓' : t('noKeyTag')}
+                  </option>
                   <option value="gemini" className="text-slate-900">
                     {t('providerGemini')}{' '}
-                    {status?.providers.gemini.configured ? '✓' : t('noKeyTag')}
+                    {status?.providers.gemini?.configured ? '✓' : t('noKeyTag')}
                   </option>
-                  <option value="deepseek" className="text-slate-900">
-                    {t('providerDeepseek')}{' '}
-                    {status?.providers.deepseek.configured ? '✓' : t('noKeyTag')}
+                  <option value="claude" className="text-slate-900">
+                    {t('providerClaude')}{' '}
+                    {status?.providers.claude?.configured ? '✓' : t('noKeyTag')}
+                  </option>
+                  <option value="custom" className="text-slate-900">
+                    {t('providerCustom')}{' '}
+                    {status?.providers.custom?.configured ? '✓' : t('noKeyTag')}
                   </option>
                   <option value="demo" className="text-slate-900">
                     {t('providerDemo')}
@@ -423,10 +435,14 @@ export function IntakeView({
             const style =
               SAMPLE_STYLE_MAP[item.key] ??
               'from-slate-50 to-white border-slate-200 hover:border-slate-400';
+            const hasAnyConfiguredProvider = Boolean(
+              status?.providers.openai?.configured ||
+                status?.providers.gemini?.configured ||
+                status?.providers.claude?.configured ||
+                status?.providers.custom?.configured
+            );
             const effectiveDemoProvider: SelectableProvider =
-              selectedProvider === 'auto' &&
-              !status?.providers.gemini.configured &&
-              !status?.providers.deepseek.configured
+              selectedProvider === 'auto' && !hasAnyConfiguredProvider
                 ? 'demo'
                 : selectedProvider;
 

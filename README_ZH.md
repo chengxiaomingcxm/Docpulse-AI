@@ -4,7 +4,7 @@
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/前端-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
 ![FastAPI](https://img.shields.io/badge/后端-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
-![AI 引擎](https://img.shields.io/badge/多模态-Gemini%20视觉%20%2B%20DeepSeek-8b5cf6)
+![AI 引擎](https://img.shields.io/badge/AI-模型无关%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20私有化)-8b5cf6)
 ![Docker](https://img.shields.io/badge/部署-单容器一键私有化部署-2496ed)
 
 **DocPulse AI** 是一套面向企业真实生产场景的 **AI 智能文档提取（IDP）与人工校对（Human-in-the-Loop）全栈工作台**，适用于财务发票、商业合同、候选人简历、跨境物流运单及各类非标行业单据。
@@ -27,9 +27,9 @@
    - 左侧高清多页文档画布（支持 `55%–200%` 缩放、适应宽度、全部框/单框切换），右侧结构化动态表单。
    - 点击右侧字段 → 左侧**自动跨页跳转、居中并脉冲高亮**对应原文；点击左侧任意彩色定位框 → 右侧自动聚焦对应输入框。
    - 高亮框随校对状态实时变色：**蓝色**（高置信度）、**琥珀虚线**（低置信度预警）、**翠绿色**（已确认）、**紫色**（已人工修订）。
-2. **Gemini + DeepSeek + 免 Key 演示三引擎路由**
-   - **Gemini 视觉引擎（默认主力）**：原生多模态解析 PDF/图片并输出 2D 边界框坐标，电子 PDF 自动叠加 PyMuPDF 字符级坐标精修。
-   - **DeepSeek 文本回溯引擎**：低成本抽取电子版 PDF 关键字段与原文摘录，精准反查原文坐标。
+2. **模型无关（Model-Agnostic / BYOK）多引擎路由**
+   - **主流多模态视觉引擎（BYOK）**：原生支持 **OpenAI (`gpt-4o`)**、**Google Gemini (`gemini-2.5-flash`)** 与 **Anthropic Claude (`claude-3-5-sonnet`)**，支持 PDF/图片多模态解析与 2D 边界框定位，电子 PDF 自动叠加 PyMuPDF 字符级坐标精修。
+   - **私有化与 OpenAI 兼容接口**：通过 `CUSTOM_LLM_BASE_URL` 即插即用接入本地 **Ollama / vLLM**（数据不出内网，满足 GDPR/合规要求）、**Azure OpenAI**，或可选低成本兼容引擎（如 DeepSeek）。
    - **内置双语商业样本引擎**：免 API Key 即可一键生成高仿真中英文发票、2 页商业合同与简历 PDF，随时用于客户演示。
 3. **人工 Diff 校对闭环与高频效率快捷键**
    - 修改任意字段实时展示红底删除线（AI 原值）→ 绿底高亮（人工修正），支持单字段一键还原、审核备注、独立 **Diff 审计** 视图。
@@ -67,7 +67,7 @@
 ### 方式一：Docker 一键私有化部署（推荐交付客户使用）
 
 ```bash
-# 1. 可选：配置你的 Gemini / DeepSeek API Key（不配也可跑内置演示模式）
+# 1. 可选：按需配置你的 BYOK 模型 Key（OpenAI / Gemini / Claude / 私有化接口，不配也可跑内置演示模式）
 cp backend/.env.example backend/.env
 
 # 2. 单容器构建并启动（FastAPI 自动托管前端构建产物）
@@ -80,7 +80,7 @@ docker compose up -d --build
 
 ### 方式二：Windows / 本地开发启动
 
-1. 复制 `backend/.env.example` 为 `backend/.env`，按需填入 `GEMINI_API_KEY` / `DEEPSEEK_API_KEY`。
+1. 复制 `backend/.env.example` 为 `backend/.env`，按需填入 `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` 或私有化 `CUSTOM_LLM_*` 配置。
 2. Windows 下直接双击根目录 `start-dev.bat` 即可同时启动前后端：
    - 前端页面：`http://localhost:5173`
    - 后端 Swagger 文档：`http://127.0.0.1:8000/docs`

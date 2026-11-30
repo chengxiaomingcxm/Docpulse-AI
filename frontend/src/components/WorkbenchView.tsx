@@ -462,13 +462,21 @@ export function WorkbenchView({
               className="h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
             >
               <option value="demo">{t('providerDemoShort')}</option>
+              <option value="openai">
+                {t('providerOpenaiShort')}{' '}
+                {status?.providers.openai?.configured ? '✓' : t('noKeyTag')}
+              </option>
               <option value="gemini">
                 {t('providerGeminiShort')}{' '}
-                {status?.providers.gemini.configured ? '✓' : t('noKeyTag')}
+                {status?.providers.gemini?.configured ? '✓' : t('noKeyTag')}
               </option>
-              <option value="deepseek">
-                {t('providerDeepseekShort')}{' '}
-                {status?.providers.deepseek.configured ? '✓' : t('noKeyTag')}
+              <option value="claude">
+                {t('providerClaudeShort')}{' '}
+                {status?.providers.claude?.configured ? '✓' : t('noKeyTag')}
+              </option>
+              <option value="custom">
+                {t('providerCustomShort')}{' '}
+                {status?.providers.custom?.configured ? '✓' : t('noKeyTag')}
               </option>
               <option value="auto">{t('providerAutoShort')}</option>
             </select>

@@ -12,8 +12,11 @@ def test_phase0_smoke() -> None:
         health_data = res_health.json()
         assert health_data["status"] == "ok"
         assert health_data["template_count"] >= 3
+        assert "openai" in health_data["providers"]
         assert "gemini" in health_data["providers"]
-        assert "deepseek" in health_data["providers"]
+        assert "claude" in health_data["providers"]
+        assert "custom" in health_data["providers"]
+        assert "demo" in health_data["providers"]
 
         res_tpl = client.get("/api/templates")
         assert res_tpl.status_code == 200

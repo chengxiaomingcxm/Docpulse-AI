@@ -17,11 +17,26 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = f"sqlite:///{(STORAGE_DIR / 'docpulse.db').as_posix()}"
 
-    # Gemini 配置
+    # OpenAI 配置（BYOK：原生多模态视觉提取 + 2D 坐标定位）
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+
+    # Google Gemini 配置（BYOK：原生多模态 PDF/图片解析与 2D 坐标定位）
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
 
-    # DeepSeek 配置
+    # Anthropic Claude 配置（BYOK：长文档与合同条款多模态提取）
+    anthropic_api_key: str = ""
+    anthropic_base_url: str = "https://api.anthropic.com"
+    anthropic_model: str = "claude-3-5-sonnet-latest"
+
+    # Custom / Self-Hosted OpenAI-Compatible（支持 Azure OpenAI、Ollama、vLLM 或可选低成本引擎）
+    custom_llm_api_key: str = ""
+    custom_llm_base_url: str = ""
+    custom_llm_model: str = ""
+
+    # 向后兼容旧版环境变量（如用户仍配置 DEEPSEEK_*，自动回退为 custom 引擎）
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"
     deepseek_model: str = "deepseek-chat"
@@ -36,12 +51,43 @@ class Settings(BaseSettings):
     )
 
     @property
+    def openai_configured(self) -> bool:
+        return bool(self.openai_api_key.strip())
+
+    @property
     def gemini_configured(self) -> bool:
         return bool(self.gemini_api_key.strip())
 
     @property
-    def deepseek_configured(self) -> bool:
-        return bool(self.deepseek_api_key.strip())
+    def claude_configured(self) -> bool:
+        return bool(self.anthropic_api_key.strip())
+
+    @property
+    def effective_custom_api_key(self) -> str:
+        return (self.custom_llm_api_key or self.deepseek_api_key).strip()
+
+    @property
+    def effective_custom_base_url(self) -> str:
+        if self.custom_llm_base_url.strip():
+            return self.custom_llm_base_url.strip()
+        if self.deepseek_api_key.strip():
+            return self.deepseek_base_url.strip()
+        return ""
+
+    @property
+    def effective_custom_model(self) -> str:
+        if self.custom_llm_model.strip():
+            return self.custom_llm_model.strip()
+        if self.deepseek_api_key.strip():
+            return self.deepseek_model.strip()
+        return "local-model"
+
+    @property
+    def custom_configured(self) -> bool:
+        # 本地 Ollama / vLLM 可能不需要真实 Key，只要配了 BASE_URL + MODEL 或配了 Key 即视为可用
+        has_custom = bool(self.custom_llm_base_url.strip() and self.custom_llm_model.strip())
+        has_legacy = bool(self.deepseek_api_key.strip())
+        return has_custom or has_legacy
 
 
 settings = Settings()

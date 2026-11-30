@@ -117,39 +117,40 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-        {status && (
-          <div className="hidden xl:flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              {t('serviceOnline')}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
-                status.providers.gemini.configured
-                  ? 'bg-blue-50 text-blue-700 border-blue-200'
-                  : 'bg-slate-50 text-slate-500 border-slate-200'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              Gemini{' '}
-              {status.providers.gemini.configured
-                ? t('configuredShort')
-                : t('unconfiguredShort')}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
-                status.providers.deepseek.configured
-                  ? 'bg-violet-50 text-violet-700 border-violet-200'
-                  : 'bg-slate-50 text-slate-500 border-slate-200'
-              }`}
-            >
-              DeepSeek{' '}
-              {status.providers.deepseek.configured
-                ? t('configuredShort')
-                : t('unconfiguredShort')}
-            </span>
-          </div>
-        )}
+        {status && (() => {
+          const activeProviders = (
+            [
+              ['openai', 'OpenAI'],
+              ['gemini', 'Gemini'],
+              ['claude', 'Claude'],
+              ['custom', 'Self-Hosted'],
+            ] as const
+          )
+            .filter(([key]) => status.providers[key]?.configured)
+            .map(([, label]) => label);
+
+          return (
+            <div className="hidden xl:flex items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                {t('serviceOnline')}
+              </span>
+              <span
+                title={t('byokTooltip')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+                  activeProviders.length > 0
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                {activeProviders.length > 0
+                  ? t('byokActiveBadge', { providers: activeProviders.join(' · ') })
+                  : t('byokReadyBadge')}
+              </span>
+            </div>
+          );
+        })()}
 
         {/* 移动端快捷切换模板页 */}
         <button

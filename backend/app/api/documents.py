@@ -245,7 +245,7 @@ async def upload_and_extract_document(
 @router.post("/demo/{sample_key}", response_model=DocumentDetailOut, status_code=status.HTTP_201_CREATED)
 def load_demo_sample_document(
     sample_key: str,
-    provider: str = Query(default="demo", pattern="^(auto|gemini|deepseek|demo)$"),
+    provider: str = Query(default="demo", pattern="^(auto|openai|gemini|claude|custom|deepseek|demo)$"),
     lang: str = Query(default="zh", pattern="^(zh|en)$"),
     db: Session = Depends(get_db),
 ) -> Document:

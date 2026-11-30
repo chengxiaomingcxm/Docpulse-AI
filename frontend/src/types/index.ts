@@ -15,7 +15,7 @@ export type DocumentStatus =
   | 'rejected'
   | 'failed';
 
-export type ProviderType = 'gemini' | 'deepseek' | 'demo';
+export type ProviderType = 'openai' | 'gemini' | 'claude' | 'custom' | 'demo';
 export type SelectableProvider = 'auto' | ProviderType;
 export type ReviewAction = 'save_draft' | 'approve' | 'reject' | 'reopen';
 export type ExportFormat = 'xlsx' | 'csv' | 'json';

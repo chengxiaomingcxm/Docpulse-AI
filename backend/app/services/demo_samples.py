@@ -563,7 +563,7 @@ def _generate_resume_pdf_en(out_path: Path) -> None:
     page.insert_text((48, 378), "CORE TECHNICAL SKILLS", fontname=font_b, fontsize=12, color=navy)
     page.draw_line((48, 386), (547, 386), color=(0.82, 0.86, 0.92), width=1.0)
     page.draw_rect(fitz.Rect(48, 398, 547, 444), color=(0.86, 0.89, 0.95), fill=(0.96, 0.975, 1.0), width=0.8)
-    page.insert_text((60, 425), "Python, FastAPI, TypeScript, React, Gemini Vision, DeepSeek, PostgreSQL, Docker", fontname=font_b, fontsize=10.5, color=navy)
+    page.insert_text((60, 425), "Python, FastAPI, TypeScript, React, OpenAI, Gemini, Claude, PostgreSQL, Docker", fontname=font_b, fontsize=10.2, color=navy)
 
     page.insert_text((48, 484), "WORK EXPERIENCE", fontname=font_b, fontsize=12, color=navy)
     page.draw_line((48, 492), (547, 492), color=(0.82, 0.86, 0.92), width=1.0)

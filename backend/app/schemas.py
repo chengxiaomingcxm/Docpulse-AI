@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 FieldType = Literal["text", "number", "currency", "date", "email", "phone", "list"]
 DocumentStatus = Literal["pending", "processing", "reviewing", "approved", "rejected", "failed"]
-ProviderType = Literal["gemini", "deepseek", "demo"]
+ProviderType = Literal["openai", "gemini", "claude", "custom", "demo"]
 
 
 class TemplateFieldSchema(BaseModel):
@@ -185,7 +185,7 @@ class DemoSampleInfo(BaseModel):
 class ReExtractRequest(BaseModel):
     """重新提取请求参数。"""
 
-    provider: Literal["auto", "gemini", "deepseek", "demo"] = "auto"
+    provider: Literal["auto", "openai", "gemini", "claude", "custom", "deepseek", "demo"] = "auto"
     template_id: str | None = None
 
 

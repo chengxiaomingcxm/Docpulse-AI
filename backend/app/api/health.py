@@ -23,20 +23,30 @@ def get_system_status(db: Session = Depends(get_db)) -> SystemStatusOut:
         status="ok",
         app_name=settings.app_name,
         providers={
+            "openai": {
+                "configured": settings.openai_configured,
+                "model": settings.openai_model,
+                "capability": "Multimodal Vision extraction + 2D BBox & PDF grounding (BYOK)",
+            },
             "gemini": {
                 "configured": settings.gemini_configured,
                 "model": settings.gemini_model,
-                "capability": "多模态 PDF/图片原生提取 + 2D 坐标框定位",
+                "capability": "Native multimodal PDF/Image extraction + 2D BBox grounding (BYOK)",
             },
-            "deepseek": {
-                "configured": settings.deepseek_configured,
-                "model": settings.deepseek_model,
-                "capability": "电子 PDF 文本坐标回溯 + 高性价比结构化抽取",
+            "claude": {
+                "configured": settings.claude_configured,
+                "model": settings.anthropic_model,
+                "capability": "High-accuracy multimodal & long-contract structured extraction (BYOK)",
+            },
+            "custom": {
+                "configured": settings.custom_configured,
+                "model": settings.effective_custom_model,
+                "capability": "Self-hosted (Ollama / vLLM / Azure) & OpenAI-compatible endpoints",
             },
             "demo": {
                 "configured": settings.enable_demo_mode,
                 "model": "builtin-demo-engine",
-                "capability": "内置商业样本免 Key 实时演示引擎",
+                "capability": "Built-in zero-key interactive commercial demo engine",
             },
         },
         template_count=template_count,

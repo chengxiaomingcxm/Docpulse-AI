@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/analytics", tags=["数据看板"])
 
 # 行业通用人工录入基准：平均每个结构化字段人工录入+核对耗时约 22 秒
 SECONDS_SAVED_PER_FIELD = 22.0
-# 综合估算参考费率（按 Gemini Flash / DeepSeek 均值约 $0.35 / 1M tokens）
+# 综合估算参考费率（按主流轻量多模态模型均值约 $0.35 / 1M tokens）
 EST_USD_PER_MILLION_TOKENS = 0.35
 
 

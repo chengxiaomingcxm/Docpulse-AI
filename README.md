@@ -4,7 +4,7 @@
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
 ![FastAPI](https://img.shields.io/badge/Backend-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
-![AI Engines](https://img.shields.io/badge/AI-Gemini%20Vision%20%2B%20DeepSeek-8b5cf6)
+![AI Engines](https://img.shields.io/badge/AI-Model--Agnostic%20%7C%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20Local)-8b5cf6)
 ![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
 
 **DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real-world business workflows — invoices, commercial contracts, resumes, freight waybills, and custom industry documents.
@@ -26,9 +26,9 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
 - **Visual Source Grounding (Bidirectional BBox Sync)**
   - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right.
   - Click any extracted field → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
-- **Hybrid Multi-Model AI Routing (`Gemini` + `DeepSeek` + `Zero-Key Demo`)**
-  - **Gemini Vision (`gemini-2.5-flash`)**: Native multimodal PDF/image extraction with normalized 2D bounding boxes (`[ymin, xmin, ymax, xmax]`), refined with PyMuPDF character-level precision on digital PDFs.
-  - **DeepSeek (`deepseek-chat`)**: Cost-effective structured extraction on digital PDFs with automatic source-quote coordinate grounding.
+- **Model-Agnostic / BYOK AI Routing (Enterprise & GDPR-Friendly)**
+  - **Bring Your Own Key (BYOK)**: Native multimodal support for **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-2.5-flash`)**, and **Anthropic Claude (`claude-3-5-sonnet`)** with normalized 2D bounding boxes (`[ymin, xmin, ymax, xmax]`) and PyMuPDF character-level coordinate refinement.
+  - **Self-Hosted & OpenAI-Compatible Endpoints**: Drop-in support for private **Ollama / vLLM** deployments (zero external data egress for strict GDPR/HIPAA compliance), **Azure OpenAI**, or optional low-cost OpenAI-compatible engines (such as DeepSeek) via `CUSTOM_LLM_BASE_URL`.
   - **Zero-Friction Demo Mode**: Auto-generates realistic English & Chinese commercial PDFs (SaaS Invoice, 2-page MSA Contract, Tech Resume) with intentional low-confidence flags so clients can test the full workflow immediately without API keys.
 - **Human-in-the-Loop Diff Audit & Power-User Shortcuts**
   - Live inline red/green Diff comparison (`AI Original` → `Human Fix`), single-field one-click revert, verification checkboxes, and dedicated **Diff Audit** view.
@@ -68,9 +68,9 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
 ```mermaid
 flowchart LR
     A["PDF / Image Upload<br/>(Batch & Mobile Camera)"] --> B["PyMuPDF Renderer<br/>& Text-Layer Parser"]
-    B --> C{"AI Engine Router"}
-    C -->|"Scanned / Vision"| D["Gemini Vision<br/>(2D BBox Grounding)"]
-    C -->|"Digital PDF / Low Cost"| E["DeepSeek LLM<br/>(Quote Coordinate Lookup)"]
+    B --> C{"Model-Agnostic Router (BYOK)"}
+    C -->|"Vision / Multimodal"| D["OpenAI · Gemini · Claude<br/>(2D BBox Grounding)"]
+    C -->|"Private / Self-Hosted"| E["Ollama · vLLM · Azure<br/>(OpenAI-Compatible)"]
     C -->|"Instant Demo"| F["Bilingual Commercial<br/>Sample Engine"]
     D & E & F --> G["Split-Screen Workbench<br/>(Bidirectional BBox Highlight)"]
     G --> H["Human-in-the-Loop Review<br/>(Inline Diff + Approval Lock)"]
@@ -85,7 +85,7 @@ flowchart LR
 ### Option 1: Docker One-Command Private Deployment (Recommended for Production)
 
 ```bash
-# 1. Optional: configure your Gemini / DeepSeek API keys
+# 1. Optional: configure your BYOK provider keys (OpenAI / Gemini / Claude / Self-Hosted)
 cp backend/.env.example backend/.env
 
 # 2. Build & start single-container full-stack app (FastAPI serves built React SPA)
@@ -121,15 +121,22 @@ npm run dev
 
 ---
 
-## Environment Variables (`backend/.env`)
+## Environment Variables (`backend/.env` — BYOK)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
+| `OPENAI_API_KEY` | `""` | OpenAI API key for multimodal Vision extraction (`gpt-4o` / `gpt-4o-mini`) |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI Vision model ID |
 | `GEMINI_API_KEY` | `""` | Google Gemini API key (multimodal PDF/image + 2D BBox extraction) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
-| `DEEPSEEK_API_KEY` | `""` | DeepSeek API key (digital PDF text extraction + coordinate grounding) |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model ID |
+| `ANTHROPIC_API_KEY` | `""` | Anthropic Claude API key (high-accuracy multimodal & contract extraction) |
+| `ANTHROPIC_MODEL` | `claude-3-5-sonnet-latest` | Claude model ID |
+| `CUSTOM_LLM_BASE_URL` | `""` | Self-hosted (Ollama / vLLM / Azure) or optional low-cost OpenAI-compatible endpoint (e.g. DeepSeek) |
+| `CUSTOM_LLM_API_KEY` | `""` | API key for the custom OpenAI-compatible endpoint (optional for local Ollama) |
+| `CUSTOM_LLM_MODEL` | `""` | Model ID for the custom endpoint |
 | `ENABLE_DEMO_MODE` | `true` | Enables zero-key bilingual commercial sample demos |
+
+> **Data Privacy & Compliance**: DocPulse AI runs as a self-contained single Docker container inside your own VPC or on-premise server. Combine **BYOK** (OpenAI Enterprise / Azure OpenAI / Vertex / Claude) or a **local Ollama / vLLM** endpoint to keep sensitive invoices and contracts 100% within your compliance boundary.
 
 ---
 
@@ -140,7 +147,7 @@ docpulse-ai/
 ├── backend/
 │   ├── app/
 │   │   ├── api/            # health, templates, documents, exports, analytics
-│   │   ├── services/       # pdf_parser, extractor (Gemini/DeepSeek/Demo), demo_samples
+│   │   ├── services/       # pdf_parser, extractor (OpenAI/Gemini/Claude/Custom/Demo), demo_samples
 │   │   ├── models.py       # SQLAlchemy ORM (Template, Document, Extraction, WebhookLog)
 │   │   ├── schemas.py      # Pydantic v2 contracts
 │   │   └── main.py         # FastAPI app + production SPA hosting

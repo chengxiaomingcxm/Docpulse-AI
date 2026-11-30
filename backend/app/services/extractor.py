@@ -1,11 +1,14 @@
-"""多模态与文本混合提取引擎：统一封装 Gemini、DeepSeek 与内置 Demo 模式。"""
+"""Model-Agnostic 多模态与文本混合提取引擎：统一封装 OpenAI、Gemini、Claude、Custom/Self-Hosted 与内置 Demo 模式。"""
 
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from app.config import settings
@@ -31,14 +34,21 @@ LOW_CONFIDENCE_THRESHOLD = 0.80
 def resolve_provider(requested: str, parsed: ParsedDocument) -> str:
     """根据用户请求与当前 Key 配置自动选择最合适的提取引擎。"""
     req = (requested or "auto").strip().lower()
-    if req in ("gemini", "deepseek", "demo"):
+    # 向下兼容旧版 deepseek 参数，自动映射到 custom OpenAI-Compatible 引擎
+    if req == "deepseek":
+        return "custom"
+    if req in ("openai", "gemini", "claude", "custom", "demo"):
         return req
 
-    # auto 模式：优先 Gemini 视觉；若未配 Gemini 但配了 DeepSeek 且文档有文本层则用 DeepSeek；否则走 Demo
+    # auto 模式：优先主流多模态视觉引擎（OpenAI -> Gemini -> Claude），其次私有化/兼容引擎，最后走 Demo
+    if settings.openai_configured:
+        return "openai"
     if settings.gemini_configured:
         return "gemini"
-    if settings.deepseek_configured and parsed.has_text_layer:
-        return "deepseek"
+    if settings.claude_configured:
+        return "claude"
+    if settings.custom_configured and parsed.has_text_layer:
+        return "custom"
     return "demo"
 
 
@@ -53,10 +63,14 @@ def extract_document_fields(
     chosen = resolve_provider(provider, parsed)
     started = time.perf_counter()
 
-    if chosen == "gemini":
+    if chosen == "openai":
+        result = _extract_with_openai(template, parsed)
+    elif chosen == "gemini":
         result = _extract_with_gemini(template, parsed)
-    elif chosen == "deepseek":
-        result = _extract_with_deepseek(template, parsed)
+    elif chosen == "claude":
+        result = _extract_with_claude(template, parsed)
+    elif chosen == "custom":
+        result = _extract_with_custom(template, parsed)
     else:
         result = _extract_with_demo(
             template, parsed, demo_sample_key=demo_sample_key, lang=lang
@@ -64,6 +78,15 @@ def extract_document_fields(
 
     result.processing_ms = max(1, int((time.perf_counter() - started) * 1000))
     return result
+
+
+def _encode_image_base64(image_path: str | Path) -> tuple[str, str]:
+    """将本地页面图像编码为 Base64 字符串及对应 MIME 类型。"""
+    path = Path(image_path)
+    mime_type, _ = mimetypes.guess_type(path.name)
+    mime_type = mime_type or "image/png"
+    b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+    return mime_type, b64
 
 
 def _build_schema_instructions(template: Template) -> str:
@@ -263,57 +286,216 @@ def _extract_with_gemini(template: Template, parsed: ParsedDocument) -> Extracti
     )
 
 
-def _extract_with_deepseek(template: Template, parsed: ParsedDocument) -> ExtractionResult:
-    """使用 DeepSeek 抽取电子 PDF 文本结构化字段，并结合 PyMuPDF 反查精确原文坐标。"""
-    if not settings.deepseek_configured:
+def _extract_with_openai(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+    """使用 OpenAI 多模态视觉模型提取结构化字段与 2D 边界框坐标。"""
+    if not settings.openai_configured:
         raise RuntimeError(
-            "尚未配置 DEEPSEEK_API_KEY。请在 backend/.env 中填写后再调用 DeepSeek 引擎，或先切换为「内置演示模式」。"
-        )
-    if not parsed.has_text_layer:
-        raise RuntimeError(
-            "当前上传的是纯图片或无文本层的扫描件 PDF，DeepSeek 为纯文本模型无法直接识图。请切换为「Gemini 多模态引擎」进行视觉提取与坐标定位。"
+            "OPENAI_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
         )
 
     from openai import OpenAI
 
     client = OpenAI(
-        api_key=settings.deepseek_api_key.strip(),
-        base_url=settings.deepseek_base_url.strip(),
+        api_key=settings.openai_api_key.strip(),
+        base_url=settings.openai_base_url.strip() or "https://api.openai.com/v1",
+    )
+
+    schema_desc = _build_schema_instructions(template)
+    prompt = f"""{template.system_prompt or "You are an enterprise intelligent document extraction specialist."}
+
+Inspect the provided document page images in order ({parsed.page_count} page(s) total, starting at page 1) and extract all target fields as strict JSON.
+
+Target Field Schema:
+{schema_desc}
+
+Output Requirements (strictly enforced):
+1. Return a JSON object with top-level key {{"fields": [...]}}.
+2. Each item must contain:
+   - "key": exact schema field key
+   - "value": normalized extracted value (empty string "" if not present)
+   - "quote": exact verbatim contiguous text snippet from the document for coordinate grounding
+   - "confidence": float between 0.0 and 1.0 (0.90-0.99 if clear; < 0.78 if ambiguous/inferred/missing)
+   - "page": 1-based page number
+   - "bbox": 2D bounding box [ymin, xmin, ymax, xmax] normalized to 0-1000 integers, or null if missing
+3. Output JSON only, with no extra commentary."""
+
+    user_content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+    for img_path in parsed.page_image_paths:
+        mime_type, b64 = _encode_image_base64(img_path)
+        user_content.append(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{mime_type};base64,{b64}", "detail": "high"},
+            }
+        )
+
+    completion = client.chat.completions.create(
+        model=settings.openai_model,
+        messages=[
+            {"role": "user", "content": user_content},
+        ],
+        temperature=0.1,
+        response_format={"type": "json_object"},
+    )
+
+    content = completion.choices[0].message.content or "{}"
+    parsed_json = _safe_parse_json(content)
+    raw_fields = parsed_json.get("fields", [])
+    fields = _normalize_fields_output(
+        template, raw_fields, parsed, refine_bbox_from_pdf=True
+    )
+
+    usage = getattr(completion, "usage", None)
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+
+    return ExtractionResult(
+        provider="openai",
+        model_name=settings.openai_model,
+        fields=fields,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+    )
+
+
+def _extract_with_claude(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+    """使用 Anthropic Claude Messages API 多模态视觉提取结构化字段（零额外 SDK 依赖，复用 httpx）。"""
+    if not settings.claude_configured:
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+        )
+
+    import httpx
+
+    schema_desc = _build_schema_instructions(template)
+    prompt = f"""{template.system_prompt or "You are an enterprise intelligent document extraction specialist."}
+
+Inspect the provided document page images in order ({parsed.page_count} page(s) total, starting at page 1) and extract all target fields as strict JSON.
+
+Target Field Schema:
+{schema_desc}
+
+Output Requirements (strictly enforced):
+1. Return a JSON object with top-level key {{"fields": [...]}}.
+2. Each item must contain:
+   - "key": exact schema field key
+   - "value": normalized extracted value (empty string "" if not present)
+   - "quote": exact verbatim contiguous text snippet from the document for coordinate grounding
+   - "confidence": float between 0.0 and 1.0 (0.90-0.99 if clear; < 0.78 if ambiguous/inferred/missing)
+   - "page": 1-based page number
+   - "bbox": 2D bounding box [ymin, xmin, ymax, xmax] normalized to 0-1000 integers, or null if missing
+3. Output JSON only, with no markdown fences or extra text."""
+
+    content_blocks: list[dict[str, Any]] = []
+    for img_path in parsed.page_image_paths:
+        mime_type, b64 = _encode_image_base64(img_path)
+        content_blocks.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": mime_type,
+                    "data": b64,
+                },
+            }
+        )
+    content_blocks.append({"type": "text", "text": prompt})
+
+    base_url = settings.anthropic_base_url.rstrip("/") or "https://api.anthropic.com"
+    resp = httpx.post(
+        f"{base_url}/v1/messages",
+        headers={
+            "x-api-key": settings.anthropic_api_key.strip(),
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        json={
+            "model": settings.anthropic_model,
+            "max_tokens": 4096,
+            "temperature": 0.1,
+            "messages": [{"role": "user", "content": content_blocks}],
+        },
+        timeout=90.0,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    text_parts = [
+        block.get("text", "")
+        for block in data.get("content", [])
+        if isinstance(block, dict) and block.get("type") == "text"
+    ]
+    parsed_json = _safe_parse_json("\n".join(text_parts) or "{}")
+    raw_fields = parsed_json.get("fields", [])
+    fields = _normalize_fields_output(
+        template, raw_fields, parsed, refine_bbox_from_pdf=True
+    )
+
+    usage = data.get("usage", {}) if isinstance(data, dict) else {}
+    prompt_tokens = int(usage.get("input_tokens", 0) or 0)
+    completion_tokens = int(usage.get("output_tokens", 0) or 0)
+
+    return ExtractionResult(
+        provider="claude",
+        model_name=settings.anthropic_model,
+        fields=fields,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+    )
+
+
+def _extract_with_custom(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+    """使用自定义或私有化部署的 OpenAI-Compatible 引擎（如 Ollama / vLLM / Azure / 可选低成本模型）抽取电子 PDF 字段。"""
+    if not settings.custom_configured:
+        raise RuntimeError(
+            "Custom / Self-Hosted LLM is not configured. Set CUSTOM_LLM_BASE_URL & CUSTOM_LLM_MODEL in backend/.env, or switch to Built-in Demo Mode."
+        )
+    if not parsed.has_text_layer:
+        raise RuntimeError(
+            "This file has no selectable text layer (scanned PDF or image). Please use a Vision-capable provider (OpenAI, Gemini, or Claude) for multimodal extraction."
+        )
+
+    from openai import OpenAI
+
+    client = OpenAI(
+        api_key=settings.effective_custom_api_key or "not-required",
+        base_url=settings.effective_custom_base_url,
     )
 
     doc_text_chunks = []
     for pno, text in sorted(parsed.full_text_by_page.items()):
-        doc_text_chunks.append(f"=== 第 {pno} 页 ===\n{text}")
+        doc_text_chunks.append(f"=== Page {pno} ===\n{text}")
     combined_text = "\n\n".join(doc_text_chunks)
 
     schema_desc = _build_schema_instructions(template)
     system_msg = (
-        f"{template.system_prompt or '你是专业的企业文档结构化信息提取助手。'}\n"
-        "请严格按照要求输出 JSON 对象，包含顶层键 fields。"
+        f"{template.system_prompt or 'You are an enterprise structured document extraction assistant.'}\n"
+        "Strictly return a JSON object with top-level key `fields`."
     )
-    user_msg = f"""请从以下文档原文中提取目标字段，并给出每个字段的原文精确摘录 quote 以便系统自动高亮定位。
+    user_msg = f"""Extract the target fields from the document text below and provide the exact verbatim `quote` for each field so the workbench can highlight its coordinates.
 
-目标字段 Schema：
+Target Field Schema:
 {schema_desc}
 
-返回 JSON 格式：
+Return JSON format:
 {{
   "fields": [
     {{
-      "key": "字段key",
-      "value": "标准化提取值",
-      "quote": "原文中与该字段值完全一致的连续片段（不要改写，用于坐标高亮匹配）",
+      "key": "field_key",
+      "value": "normalized value",
+      "quote": "exact contiguous snippet from source text (do not paraphrase)",
       "confidence": 0.95,
       "page": 1
     }}
   ]
 }}
 
-文档原文：
+Document Text:
 {combined_text}"""
 
+    model_name = settings.effective_custom_model
     completion = client.chat.completions.create(
-        model=settings.deepseek_model,
+        model=model_name,
         messages=[
             {"role": "system", "content": system_msg},
             {"role": "user", "content": user_msg},
@@ -334,8 +516,8 @@ def _extract_with_deepseek(template: Template, parsed: ParsedDocument) -> Extrac
     completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
 
     return ExtractionResult(
-        provider="deepseek",
-        model_name=settings.deepseek_model,
+        provider="custom",
+        model_name=model_name,
         fields=fields,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
@@ -420,7 +602,7 @@ DEMO_SAMPLE_PRESETS_EN: dict[str, list[dict[str, Any]]] = {
         {"key": "years_experience", "value": "6", "quote": "7 years of full-stack & applied AI experience", "confidence": 0.67, "page": 1},
         {"key": "education", "value": "Carnegie Mellon University - M.S. in Computer Science", "quote": "Carnegie Mellon University - M.S. in Computer Science", "confidence": 0.97, "page": 1},
         {"key": "latest_company", "value": "Aurora Intelligent Systems - Staff AI Engineer", "quote": "Aurora Intelligent Systems - Staff AI Engineer", "confidence": 0.96, "page": 1},
-        {"key": "core_skills", "value": "Python, FastAPI, TypeScript, React, Gemini Vision, DeepSeek, PostgreSQL, Docker", "quote": "Python, FastAPI, TypeScript, React, Gemini Vision, DeepSeek, PostgreSQL, Docker", "confidence": 0.95, "page": 1},
+        {"key": "core_skills", "value": "Python, FastAPI, TypeScript, React, OpenAI, Gemini, Claude, PostgreSQL, Docker", "quote": "Python, FastAPI, TypeScript, React, OpenAI, Gemini, Claude, PostgreSQL, Docker", "confidence": 0.95, "page": 1},
         {"key": "expected_salary", "value": "$165K - $185K USD", "quote": "$165K - $185K USD", "confidence": 0.75, "page": 1},
     ],
 }

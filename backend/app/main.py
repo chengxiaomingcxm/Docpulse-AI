@@ -23,7 +23,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="AI 文档智能提取与人工校对工作台 API（支持 Gemini 视觉坐标定位与 DeepSeek 文本回溯）",
+    description="Model-Agnostic AI Document Extraction & Human-in-the-Loop Diff Review Workbench API (BYOK: OpenAI, Gemini, Claude & Self-Hosted LLMs)",
     version="0.1.0",
     lifespan=lifespan,
 )
