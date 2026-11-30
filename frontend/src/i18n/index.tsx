@@ -621,8 +621,7 @@ function detectInitialLocale(): Locale {
   }
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === 'en' || saved === 'zh') return saved;
-  const browserLang = (window.navigator?.language || '').toLowerCase();
-  return browserLang.startsWith('zh') ? 'zh' : 'en';
+  return 'en';
 }
 
 interface I18nContextValue {
