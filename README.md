@@ -168,5 +168,4 @@ docpulse-ai/
 
 Need this workbench customized for your business documents (customs declarations, medical claims, purchase orders, ERP/SAP/Feishu/Airtable connectors, or on-premise deployment)?
 
-- **Email**: [blackcctv@icloud.com](mailto:blackcctv@icloud.com)
-- **Telegram**: [@XiaoMing_Cheng](https://t.me/XiaoMing_Cheng)
+- **Upwork**: [Hire me on Upwork](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)
