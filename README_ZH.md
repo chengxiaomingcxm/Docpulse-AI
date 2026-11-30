@@ -12,7 +12,7 @@
 区别于市面上常见的对话套壳 Demo，本项目完整打通了企业级落地闭环：**多模态结构化提取 → 原文坐标高亮定位 → 低置信度预警 → 人工红绿 Diff 校对与审核锁定 → 双 Sheet 专业 Excel / CSV / ERP Webhook 推送 → ROI 与准确率观测看板**。
 
 <p align="center">
-  <a href="https://docpulse-ai-production.up.railway.app/?lang=zh"><strong>🚀 立即在线体验交互式 Demo（免注册 / 免 API Key）</strong></a>
+  <a href="https://docpulse.chengxiaoming.dev/?lang=zh"><strong>🚀 立即在线体验交互式 Demo（免注册 / 免 API Key）</strong></a>
 </p>
 
 <p align="center">

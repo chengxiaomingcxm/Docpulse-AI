@@ -12,7 +12,7 @@
 Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
 
 <p align="center">
-  <a href="https://docpulse-ai-production.up.railway.app/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
+  <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
 </p>
 
 <p align="center">
