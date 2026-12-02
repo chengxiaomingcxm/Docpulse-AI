@@ -111,6 +111,71 @@ def _parse_pdf(doc_id: str, file_path: Path, out_dir: Path) -> ParsedDocument:
     return parsed
 
 
+def load_parsed_document_for_qa(
+    doc_id: str,
+    file_path: Path,
+    content_type: str,
+    pages_meta: list[dict[str, Any]],
+) -> ParsedDocument:
+    """
+    轻量加载已有文档的文本层与行级坐标（不重复渲染 PNG 页面图），供 Ask AI 问答与视觉引用溯源使用。
+    """
+    out_dir = PAGES_DIR / doc_id
+    page_image_paths: list[Path] = []
+    for meta in pages_meta:
+        pno = int(meta.get("page", 1) or 1)
+        candidate = out_dir / f"page_{pno}.png"
+        if candidate.exists():
+            page_image_paths.append(candidate)
+
+    is_pdf = content_type == "application/pdf" or file_path.suffix.lower() == ".pdf"
+    parsed = ParsedDocument(
+        page_count=max(1, len(pages_meta)),
+        pages_meta=pages_meta,
+        page_image_paths=page_image_paths,
+        is_pdf=is_pdf,
+        source_path=file_path if file_path.exists() else None,
+    )
+
+    if not is_pdf or not file_path.exists():
+        return parsed
+
+    try:
+        with fitz.open(file_path) as pdf:
+            parsed.page_count = len(pdf)
+            total_chars = 0
+            for idx, page in enumerate(pdf):
+                page_num = idx + 1
+                page_text = page.get_text("text").strip()
+                parsed.full_text_by_page[page_num] = page_text
+                total_chars += len(page_text)
+
+                page_rect = page.rect
+                text_dict = page.get_text("dict")
+                for block in text_dict.get("blocks", []):
+                    if block.get("type") != 0:
+                        continue
+                    for line in block.get("lines", []):
+                        spans_text = "".join(
+                            s.get("text", "") for s in line.get("spans", [])
+                        ).strip()
+                        if not spans_text:
+                            continue
+                        bbox_raw = line.get("bbox")
+                        if bbox_raw and len(bbox_raw) == 4:
+                            norm = _normalize_rect(
+                                fitz.Rect(bbox_raw), page_rect.width, page_rect.height
+                            )
+                            parsed.lines.append(
+                                ParsedLine(page=page_num, text=spans_text, bbox=norm)
+                            )
+            parsed.has_text_layer = total_chars >= 15
+    except Exception:
+        pass
+
+    return parsed
+
+
 def _parse_image(doc_id: str, file_path: Path, out_dir: Path) -> ParsedDocument:
     """标准化处理图片文件（自动纠偏 EXIF 旋转并输出 PNG）。"""
     img_path = out_dir / "page_1.png"

@@ -224,3 +224,28 @@ export interface SystemStatus {
   template_count: number;
   document_count: number;
 }
+
+export interface QACitationItem {
+  index: number;
+  page: number;
+  quote: string;
+  bbox: [number, number, number, number] | null;
+  label: string;
+}
+
+export interface QAHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface DocumentAskResponse {
+  answer: string;
+  grounded: boolean;
+  citations: QACitationItem[];
+  suggested_followups: string[];
+  provider: string;
+  model_name: string;
+  processing_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+}

@@ -1,9 +1,11 @@
 import type {
   AnalyticsOverview,
   DemoSampleInfo,
+  DocumentAskResponse,
   DocumentDetail,
   DocumentListItem,
   ExportFormat,
+  QAHistoryMessage,
   ReviewAction,
   ReviewFieldPatch,
   SelectableProvider,
@@ -107,6 +109,20 @@ export const api = {
   resetReview: (documentId: string) =>
     request<DocumentDetail>(`/api/documents/${documentId}/reset-review`, {
       method: 'POST',
+    }),
+
+  askDocument: (
+    documentId: string,
+    payload: {
+      question: string;
+      history: QAHistoryMessage[];
+      provider: SelectableProvider;
+      lang: 'zh' | 'en';
+    }
+  ) =>
+    request<DocumentAskResponse>(`/api/documents/${documentId}/ask`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   createTemplate: (payload: TemplatePayload) =>

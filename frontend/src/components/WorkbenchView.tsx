@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  MessageSquareText,
   RefreshCw,
   RotateCcw,
   Save,
@@ -31,11 +32,13 @@ import type {
   DocumentDetail,
   ExportFormat,
   ExtractedFieldItem,
+  QACitationItem,
   ReviewAction,
   ReviewFieldPatch,
   SelectableProvider,
   SystemStatus,
 } from '../types';
+import { DocumentAskPanel } from './DocumentAskPanel';
 import { DocumentCanvas } from './DocumentCanvas';
 import { WebhookModal } from './WebhookModal';
 
@@ -102,8 +105,10 @@ export function WorkbenchView({
     serverFields[0]?.key ?? null
   );
   const [selectionNonce, setSelectionNonce] = useState(0);
+  const [activeCitation, setActiveCitation] = useState<QACitationItem | null>(null);
+  const [citationNonce, setCitationNonce] = useState(0);
   const [onlyLowConf, setOnlyLowConf] = useState(false);
-  const [rightTab, setRightTab] = useState<'fields' | 'diff'>('fields');
+  const [rightTab, setRightTab] = useState<'fields' | 'diff' | 'ask'>('fields');
   const [mobileTab, setMobileTab] = useState<'canvas' | 'form'>('canvas');
   const [targetProvider, setTargetProvider] = useState<SelectableProvider>(
     (document.provider as SelectableProvider) || 'auto'
@@ -133,6 +138,7 @@ export function WorkbenchView({
     const fallback = serverFields[0];
     setActiveFieldKey(firstFlagged?.key ?? fallback?.key ?? null);
     setSelectionNonce((n) => n + 1);
+    setActiveCitation(null);
   }, [document.id]);
 
   // 实时计算字段 modified 标记（始终以不可变 ai_fields 为基准）
@@ -183,6 +189,7 @@ export function WorkbenchView({
 
   const handleSelectField = useCallback(
     (fieldKey: string, source: 'canvas' | 'form', shouldFocusInput = false) => {
+      setActiveCitation(null);
       setActiveFieldKey(fieldKey);
       if (source === 'form') {
         setSelectionNonce((n) => n + 1);
@@ -213,6 +220,20 @@ export function WorkbenchView({
       }
     },
     [liveFields, onlyLowConf]
+  );
+
+  const handleFocusCitation = useCallback((citation: QACitationItem) => {
+    setActiveCitation(citation);
+    setCitationNonce((n) => n + 1);
+  }, []);
+
+  const handleAppendReviewerNote = useCallback(
+    (noteSnippet: string) => {
+      if (isLocked) return;
+      setReviewerNote((prev) => (prev.trim() ? `${prev.trim()}\n${noteSnippet}` : noteSnippet));
+      setDirty(true);
+    },
+    [isLocked]
   );
 
   const handleFieldValueChange = (fieldKey: string, nextValue: string) => {
@@ -579,6 +600,8 @@ export function WorkbenchView({
             fields={liveFields}
             activeFieldKey={activeFieldKey}
             selectionNonce={selectionNonce}
+            activeCitation={activeCitation}
+            citationNonce={citationNonce}
             onSelectField={(key, src) => handleSelectField(key, src)}
           />
         </div>
@@ -615,6 +638,18 @@ export function WorkbenchView({
               >
                 <GitCompareArrows className="w-3.5 h-3.5" />
                 {t('tabDiffAudit', { count: editedCount })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('ask')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition cursor-pointer ${
+                  rightTab === 'ask'
+                    ? 'bg-white text-cyan-700 shadow-2xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <MessageSquareText className="w-3.5 h-3.5" />
+                {t('tabAskAi')}
               </button>
             </div>
 
@@ -655,8 +690,16 @@ export function WorkbenchView({
             </div>
           </div>
 
-          {/* 内容滚动区：Tab 1 字段校对 / Tab 2 Diff 审计 */}
-          {rightTab === 'fields' ? (
+          {/* 内容滚动区：Tab 1 字段校对 / Tab 2 Diff 审计 / Tab 3 Ask AI 视觉溯源问答 */}
+          {rightTab === 'ask' ? (
+            <DocumentAskPanel
+              document={document}
+              provider={targetProvider}
+              activeCitation={activeCitation}
+              onFocusCitation={handleFocusCitation}
+              onAppendReviewerNote={handleAppendReviewerNote}
+            />
+          ) : rightTab === 'fields' ? (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
               {displayedFields.map((field) => {
                 const isActive = field.key === activeFieldKey;
@@ -987,7 +1030,8 @@ export function WorkbenchView({
             </div>
           )}
 
-          {/* 底部审核工作流操作栏 */}
+          {/* 底部审核工作流操作栏（在 Ask AI 对话视图下隐藏以释放聊天空间） */}
+          {rightTab !== 'ask' && (
           <div className="px-3.5 py-2.5 bg-white border-t border-slate-200 space-y-2 shrink-0">
             <div className="flex items-center justify-between text-[11px]">
               <div className="flex items-center gap-2 text-slate-600">
@@ -1069,6 +1113,7 @@ export function WorkbenchView({
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
 

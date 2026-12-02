@@ -9,7 +9,7 @@
 
 **DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real-world business workflows — invoices, commercial contracts, resumes, freight waybills, and custom industry documents.
 
-Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
+Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Grounded Document Q&A (`Ask AI` with Clickable Visual Citations) → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
 
 <p align="center">
   <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
@@ -26,6 +26,9 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
 - **Visual Source Grounding (Bidirectional BBox Sync)**
   - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right.
   - Click any extracted field → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
+- **Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)**
+  - Built-in chat assistant tab right inside the workbench to ask natural-language questions (*"Is there any tax calculation discrepancy?"*, *"What is the liquidated damages cap & governing law?"*) with **clickable citation pills (`[1] P2`)** that jump across pages and pulse-highlight the exact line on the PDF.
+  - **Strict Anti-Hallucination Abstention**: clearly labels answers as `Grounded · N source(s)` or `Not in document` when supporting evidence is absent, plus 1-click **Add to Reviewer Notes** integration and zero-key Demo support.
 - **Model-Agnostic / BYOK AI Routing (Enterprise & GDPR-Friendly)**
   - **Bring Your Own Key (BYOK)**: Native multimodal support for **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-2.5-flash`)**, and **Anthropic Claude (`claude-3-5-sonnet`)** with normalized 2D bounding boxes (`[ymin, xmin, ymax, xmax]`) and PyMuPDF character-level coordinate refinement.
   - **Self-Hosted & OpenAI-Compatible Endpoints**: Drop-in support for private **Ollama / vLLM** deployments (zero external data egress for strict GDPR/HIPAA compliance), **Azure OpenAI**, or optional low-cost OpenAI-compatible engines (such as DeepSeek) via `CUSTOM_LLM_BASE_URL`.

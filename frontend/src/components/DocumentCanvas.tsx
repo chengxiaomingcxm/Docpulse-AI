@@ -9,13 +9,15 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import type { ExtractedFieldItem, PageMetaItem } from '../types';
+import type { ExtractedFieldItem, PageMetaItem, QACitationItem } from '../types';
 
 interface DocumentCanvasProps {
   pages: PageMetaItem[];
   fields: ExtractedFieldItem[];
   activeFieldKey: string | null;
   selectionNonce: number;
+  activeCitation?: QACitationItem | null;
+  citationNonce?: number;
   onSelectField: (fieldKey: string, source: 'canvas' | 'form') => void;
 }
 
@@ -26,6 +28,8 @@ export function DocumentCanvas({
   fields,
   activeFieldKey,
   selectionNonce,
+  activeCitation = null,
+  citationNonce = 0,
   onSelectField,
 }: DocumentCanvasProps) {
   const { t, localizeFieldLabel } = useI18n();
@@ -37,6 +41,7 @@ export function DocumentCanvas({
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const boxRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const citationBoxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -65,6 +70,24 @@ export function DocumentCanvas({
 
     return () => window.clearTimeout(timer);
   }, [activeFieldKey, selectionNonce, fields]);
+
+  // 当用户点击 Ask AI 回答中的溯源引用胶囊时，自动跨页跳转并居中高亮定位
+  useEffect(() => {
+    if (!activeCitation) return;
+    if (activeCitation.page !== currentPage) {
+      setCurrentPage(activeCitation.page);
+    }
+    const timer = window.setTimeout(() => {
+      if (citationBoxRef.current) {
+        citationBoxRef.current.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+          inline: 'center',
+        });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [activeCitation, citationNonce]);
 
   const pageMeta = useMemo(
     () => pages.find((p) => p.page === currentPage) ?? pages[0] ?? null,
@@ -286,6 +309,33 @@ export function DocumentCanvas({
                   </button>
                 );
               })}
+
+              {/* Ask AI 视觉溯源引用高亮框（高辨识度青蓝色脉冲外框） */}
+              {activeCitation &&
+                activeCitation.page === currentPage &&
+                activeCitation.bbox && (() => {
+                  const [ymin, xmin, ymax, xmax] = activeCitation.bbox;
+                  const top = `${ymin / 10}%`;
+                  const left = `${xmin / 10}%`;
+                  const height = `${Math.max(1.4, (ymax - ymin) / 10)}%`;
+                  const width = `${Math.max(1.4, (xmax - xmin) / 10)}%`;
+                  const placeBelow = ymin < 70;
+                  return (
+                    <div
+                      ref={citationBoxRef}
+                      style={{ top, left, width, height }}
+                      className="pointer-events-none absolute rounded-[4px] border-2 border-cyan-500 bg-cyan-400/20 ring-4 ring-cyan-400/35 shadow-lg z-30 animate-pulse"
+                    >
+                      <span
+                        className={`absolute left-0 whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-semibold text-white bg-cyan-600 shadow-sm ${
+                          placeBelow ? 'top-full mt-1' : 'bottom-full mb-1'
+                        }`}
+                      >
+                        {t('citationBoxPrefix', { index: activeCitation.index })} · {activeCitation.label}
+                      </span>
+                    </div>
+                  );
+                })()}
             </div>
           </div>
         ) : (
@@ -311,6 +361,10 @@ export function DocumentCanvas({
           <span className="inline-flex items-center gap-1">
             <span className="w-3 h-2.5 rounded-[2px] border-2 border-violet-600 bg-violet-500/20" />
             {t('legendEdited')}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-3 h-2.5 rounded-[2px] border-2 border-cyan-500 bg-cyan-400/25" />
+            {t('legendAiSource')}
           </span>
         </div>
         <span className="hidden xl:inline text-slate-400">{t('canvasBottomTip')}</span>

@@ -205,3 +205,43 @@ class ReviewSubmitRequest(BaseModel):
     reviewer_note: str = Field(default="", max_length=2000)
 
 
+class QACitationItem(BaseModel):
+    """AI 问答回答中的单条原文视觉溯源引用。"""
+
+    index: int
+    page: int = Field(default=1, ge=1)
+    quote: str = ""
+    bbox: list[float] | None = None
+    label: str = ""
+
+
+class QAHistoryMessage(BaseModel):
+    """多轮对话上下文消息。"""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class DocumentAskRequest(BaseModel):
+    """单文档带溯源 AI 问答请求。"""
+
+    question: str = Field(..., min_length=1, max_length=2000)
+    history: list[QAHistoryMessage] = Field(default_factory=list)
+    provider: Literal["auto", "openai", "gemini", "claude", "custom", "deepseek", "demo"] = "auto"
+    lang: Literal["en", "zh"] = "en"
+
+
+class DocumentAskResponse(BaseModel):
+    """单文档带溯源 AI 问答响应。"""
+
+    answer: str
+    grounded: bool = True
+    citations: list[QACitationItem] = Field(default_factory=list)
+    suggested_followups: list[str] = Field(default_factory=list)
+    provider: str
+    model_name: str
+    processing_ms: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
