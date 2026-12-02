@@ -344,30 +344,30 @@ export function DocumentCanvas({
       </div>
 
       {/* 底部图例说明条 */}
-      <div className="h-8 px-3 bg-white border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500 shrink-0">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="inline-flex items-center gap-1">
+      <div className="min-h-8 py-1 px-3 bg-white border-t border-slate-200 flex items-center justify-between gap-2 text-[11px] text-slate-500 shrink-0">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="w-3 h-2.5 rounded-[2px] border border-blue-500 bg-blue-500/15" />
             {t('legendHighConf')}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="w-3 h-2.5 rounded-[2px] border border-dashed border-amber-500 bg-amber-400/25" />
             {t('legendLowConf')}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="w-3 h-2.5 rounded-[2px] border border-emerald-600 bg-emerald-500/15" />
             {t('legendReviewed')}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="w-3 h-2.5 rounded-[2px] border-2 border-violet-600 bg-violet-500/20" />
             {t('legendEdited')}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="w-3 h-2.5 rounded-[2px] border-2 border-cyan-500 bg-cyan-400/25" />
             {t('legendAiSource')}
           </span>
         </div>
-        <span className="hidden xl:inline text-slate-400">{t('canvasBottomTip')}</span>
+        <span className="hidden 2xl:inline text-slate-400 shrink-0">{t('canvasBottomTip')}</span>
       </div>
     </div>
   );

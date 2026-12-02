@@ -48,6 +48,12 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
 
 ---
 
+## Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)
+
+<p align="center">
+  <img src="docs/screenshots/ask-ai-citations.png" alt="DocPulse AI Ask AI grounded document Q&A tab with strict grounding badge, clickable cross-page citations, and cyan visual BBox highlight on Page 2 of a 2-page MSA contract" width="100%" />
+</p>
+
 ## Cross-Page Grounding & Diff Audit Workflow
 
 <p align="center">
@@ -76,6 +82,7 @@ flowchart LR
     C -->|"Private / Self-Hosted"| E["Ollama · vLLM · Azure<br/>(OpenAI-Compatible)"]
     C -->|"Instant Demo"| F["Bilingual Commercial<br/>Sample Engine"]
     D & E & F --> G["Split-Screen Workbench<br/>(Bidirectional BBox Highlight)"]
+    G --> Q["Grounded Ask AI Q&A<br/>(Clickable Visual Citations)"]
     G --> H["Human-in-the-Loop Review<br/>(Inline Diff + Approval Lock)"]
     H --> I["Styled Excel / CSV / JSON<br/>& ERP Webhook Push"]
     H --> J["ROI & Prompt Tuning<br/>Analytics Dashboard"]

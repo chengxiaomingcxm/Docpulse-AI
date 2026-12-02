@@ -51,6 +51,14 @@
 
 ## 界面预览（英文商业演示模式）
 
+### 带视觉 BBox 溯源的文档 AI 问答（Ask AI）
+
+<p align="center">
+  <img src="docs/screenshots/ask-ai-citations.png" alt="DocPulse AI Ask AI 文档问答：严格防幻觉依据徽章、可点击跨页引用胶囊与第 2 页青蓝色 BBox 原文高亮定位" width="100%" />
+</p>
+
+### 跨页坐标定位与人工 Diff 审核闭环
+
 <p align="center">
   <img src="docs/screenshots/contract-audit.png" alt="2页英文商业合同跨页自动定位、Diff 变更审计与审核入库锁定" width="100%" />
 </p>
