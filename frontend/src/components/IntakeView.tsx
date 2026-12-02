@@ -32,6 +32,7 @@ import type {
 
 interface IntakeViewProps {
   status: SystemStatus | null;
+  loadingInitial?: boolean;
   templates: Template[];
   demoCatalog: DemoSampleInfo[];
   documents: DocumentListItem[];
@@ -64,6 +65,7 @@ const SAMPLE_STYLE_MAP: Record<string, string> = {
 
 export function IntakeView({
   status,
+  loadingInitial = false,
   templates,
   demoCatalog,
   documents,
@@ -217,15 +219,21 @@ export function IntakeView({
                 <select
                   value={effectiveTemplateId}
                   onChange={(e) => setSelectedTemplateId(e.target.value)}
-                  disabled={Boolean(busyMessage) || isBatchRunning}
-                  className="h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
+                  disabled={Boolean(busyMessage) || isBatchRunning || templates.length === 0}
+                  className="h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer disabled:opacity-70"
                 >
-                  {templates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id} className="text-slate-900">
-                      {localizeTemplateName(tpl.id, tpl.name)} (
-                      {t('fieldsUnit', { count: tpl.fields_schema.length })})
+                  {templates.length === 0 ? (
+                    <option value="" className="text-slate-900">
+                      {loadingInitial ? t('loadingTemplates') : t('extractTemplate')}
                     </option>
-                  ))}
+                  ) : (
+                    templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id} className="text-slate-900">
+                        {localizeTemplateName(tpl.id, tpl.name)} (
+                        {t('fieldsUnit', { count: tpl.fields_schema.length })})
+                      </option>
+                    ))
+                  )}
                 </select>
               </label>
 
@@ -430,7 +438,30 @@ export function IntakeView({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {demoCatalog.map((item) => {
+          {demoCatalog.length === 0 && loadingInitial
+            ? [0, 1, 2].map((idx) => (
+                <div
+                  key={`skeleton-${idx}`}
+                  className="rounded-2xl p-4 bg-white border border-slate-200 shadow-2xs flex flex-col justify-between gap-3 animate-pulse"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="w-9 h-9 rounded-xl bg-slate-200/80" />
+                      <div className="h-5 w-20 rounded-full bg-slate-200/80" />
+                    </div>
+                    <div className="h-4 w-3/4 rounded bg-slate-200/90" />
+                    <div className="space-y-1.5">
+                      <div className="h-3 w-full rounded bg-slate-100" />
+                      <div className="h-3 w-5/6 rounded bg-slate-100" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2">
+                    <div className="h-3.5 w-28 rounded bg-indigo-100" />
+                    <div className="h-4 w-4 rounded bg-indigo-100" />
+                  </div>
+                </div>
+              ))
+            : demoCatalog.map((item) => {
             const Icon = SAMPLE_ICON_MAP[item.key] ?? FileText;
             const style =
               SAMPLE_STYLE_MAP[item.key] ??

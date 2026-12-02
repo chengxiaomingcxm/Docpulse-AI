@@ -13,6 +13,7 @@ import type { NavTab, SystemStatus } from '../types';
 
 interface HeaderProps {
   status: SystemStatus | null;
+  wakingUp?: boolean;
   activeNav: NavTab;
   inWorkbench: boolean;
   templateCount: number;
@@ -24,6 +25,7 @@ interface HeaderProps {
 
 export function Header({
   status,
+  wakingUp = false,
   activeNav,
   inWorkbench,
   templateCount,
@@ -117,6 +119,14 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        {!status && wakingUp && (
+          <div className="hidden xl:flex items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
+              {t('serviceWaking')}
+            </span>
+          </div>
+        )}
         {status && (() => {
           const activeProviders = (
             [

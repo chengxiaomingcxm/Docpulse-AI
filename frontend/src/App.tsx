@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
 import { AnalyticsView } from './components/AnalyticsView';
 import { Header } from './components/Header';
 import { IntakeView } from './components/IntakeView';
@@ -35,6 +35,8 @@ function App() {
   const [activeDoc, setActiveDoc] = useState<DocumentDetail | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
+  const [wakeupAttempt, setWakeupAttempt] = useState(0);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [batchQueue, setBatchQueue] = useState<BatchUploadItem[]>([]);
   const [reExtracting, setReExtracting] = useState(false);
@@ -42,6 +44,10 @@ function App() {
   const [exporting, setExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const initialReadyRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const MAX_WAKEUP_RETRIES = 6;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -51,30 +57,57 @@ function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setRefreshing(true);
-    try {
-      const [sys, tpls, catalog, docs, overview] = await Promise.all([
-        api.getSystemStatus(),
-        api.listTemplates(),
-        api.getDemoCatalog(locale),
-        api.listDocuments(locale),
-        api.getAnalyticsOverview(locale),
-      ]);
-      setStatus(sys);
-      setTemplates(tpls);
-      setDemoCatalog(catalog);
-      setDocuments(docs);
-      setAnalytics(overview);
-      setErrorMessage(null);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : t('errBackendOffline'));
-    } finally {
-      setRefreshing(false);
+    setErrorMessage(null);
+
+    const maxAttempts = initialReadyRef.current ? 1 : MAX_WAKEUP_RETRIES;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (loadSeqRef.current !== seq) return;
+      try {
+        const [sys, tpls, catalog, docs, overview] = await Promise.all([
+          api.getSystemStatus(),
+          api.listTemplates(),
+          api.getDemoCatalog(locale),
+          api.listDocuments(locale),
+          api.getAnalyticsOverview(locale),
+        ]);
+        if (loadSeqRef.current !== seq) return;
+        initialReadyRef.current = true;
+        setStatus(sys);
+        setTemplates(tpls);
+        setDemoCatalog(catalog);
+        setDocuments(docs);
+        setAnalytics(overview);
+        setWakingUp(false);
+        setWakeupAttempt(0);
+        setErrorMessage(null);
+        setRefreshing(false);
+        return;
+      } catch (err) {
+        if (loadSeqRef.current !== seq) return;
+        const canRetry = !initialReadyRef.current && attempt < maxAttempts;
+        if (canRetry) {
+          setWakingUp(true);
+          setWakeupAttempt(attempt);
+          const delayMs = Math.min(2500 + (attempt - 1) * 500, 4500);
+          await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+          continue;
+        }
+        setWakingUp(false);
+        setWakeupAttempt(0);
+        setErrorMessage(err instanceof Error ? err.message : t('errBackendOffline'));
+        setRefreshing(false);
+        return;
+      }
     }
   }, [locale, t]);
 
   useEffect(() => {
     void loadWorkspaceData();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [loadWorkspaceData]);
 
   // 单文件直接进工作台；多文件走批量队列并逐个更新进度
@@ -306,6 +339,7 @@ function App() {
     >
       <Header
         status={status}
+        wakingUp={wakingUp}
         activeNav={activeNav}
         inWorkbench={Boolean(activeDoc)}
         templateCount={templates.length}
@@ -315,19 +349,44 @@ function App() {
         refreshing={refreshing}
       />
 
+      {wakingUp && (
+        <div className="bg-indigo-50 border-b border-indigo-200 px-4 py-2.5 text-xs text-indigo-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+            <span className="font-medium">{t('wakingBannerTitle')}</span>
+          </div>
+          <span className="text-[11px] text-indigo-600 font-mono">
+            {t('wakingBannerAttempt', {
+              attempt: wakeupAttempt,
+              max: MAX_WAKEUP_RETRIES,
+            })}
+          </span>
+        </div>
+      )}
+
       {errorMessage && (
         <div className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 text-xs text-rose-700 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="p-1 rounded hover:bg-rose-100 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadWorkspaceData()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-medium cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              {t('retryNow')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setErrorMessage(null)}
+              className="p-1 rounded hover:bg-rose-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -369,6 +428,7 @@ function App() {
       ) : (
         <IntakeView
           status={status}
+          loadingInitial={refreshing || wakingUp}
           templates={templates}
           demoCatalog={demoCatalog}
           documents={documents}
