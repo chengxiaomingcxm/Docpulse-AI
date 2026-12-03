@@ -1,73 +1,98 @@
-# DocPulse AI — Intelligent Document Extraction & Human-in-the-Loop Review Workbench
+# DocPulse AI — Enterprise Intelligent Document Processing (IDP) & Human-in-the-Loop Workbench
 
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
 ![FastAPI](https://img.shields.io/badge/Backend-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
-![AI Engines](https://img.shields.io/badge/AI-Model--Agnostic%20%7C%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20Local)-8b5cf6)
+![AI Engines](https://img.shields.io/badge/AI-Model--Agnostic%20%7C%20Session%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20Local)-8b5cf6)
+![Security](https://img.shields.io/badge/Security-SSRF%20Guard%20%C2%B7%20HMAC--SHA256%20Webhooks-059669)
 ![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
 
-**DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real-world business workflows — invoices, commercial contracts, resumes, freight waybills, and custom industry documents.
+**DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real enterprise workflows — commercial invoices (with multi-row line items), legal contracts, candidate resumes, logistics waybills, and custom industry documents.
 
-Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Auto-Classify Document Routing → Async Step-by-Step Multimodal Extraction (Flat Fields + Multi-Row Line Items) → Deterministic Financial Math & Business Rule Validation → Visual Bounding-Box Grounding → Grounded Document Q&A (`Ask AI`) → Inline Human Diff Verification → 3-Sheet Excel / Signed Webhook ERP Ingestion → ROI & Accuracy Analytics**.
+Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end production loop:
+
+> **Auto-Classify Document Routing → Async 4-Step Multimodal Extraction (Flat Fields + Multi-Row Line Items) → Deterministic Math & Business Rule Validation → Collision-Free Visual BBox Grounding → Anti-Hallucination `Ask AI` Q&A → Inline Red/Green Human Diff Review & Locking → 3-Sheet Excel / HMAC-Signed Webhook / REST API → ROI & Prompt Tuning Analytics**
 
 <p align="center">
-  <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
+  <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key · 15-Sec Guided Tour)</strong></a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI split-screen workbench showing English commercial invoice visual bounding-box grounding and real-time inline red/green human Diff verification" width="100%" />
+  <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI split-screen workbench with visual BBox grounding, multi-row line items, real-time financial math validation, and inline human Diff verification" width="100%" />
 </p>
 
 ---
 
-## Key Highlights
+## Ready-to-Deploy Business Use Cases
 
-- **Multi-Row Line Items Extraction & Deterministic Business Validation**
-  - Extracts both flat header fields and **multi-row `table` line items** (e.g., invoice SKU / qty / unit price / amount) with inline row editing, add/delete rows, and **row-level BBox highlighting** on the source document.
-  - Built-in **Deterministic Validation Engine** (`math_sum`, `table_sum`, `date_order`, `regex`): instantly flags invoice math discrepancies (e.g., `Subtotal + Tax ≠ Total`, showing exact delta) and flips green in real time the moment a reviewer corrects the field.
-- **Auto-Classify & Template Routing + Async Step-by-Step Progress**
-  - Drop mixed documents (invoices, contracts, resumes) with **`✨ Auto-Classify & Route`** enabled — automatically classifies each document and routes it to the best schema template with confidence badges.
-  - Background async processing (`/api/documents/upload-async` + `/status`) with live 4-step progress feedback (`Render Pages → Auto-Classify → AI Extract → BBox & Math Check`).
-- **Visual Source Grounding (Bidirectional BBox Sync & Smart Label Avoidance)**
-  - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right, with collision-aware BBox labels that never obscure adjacent numbers.
-  - Click any extracted field or line item → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
-- **Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)**
-  - Built-in chat assistant tab right inside the workbench to ask natural-language questions (*"Is there any tax calculation discrepancy?"*, *"What is the liquidated damages cap & governing law?"*) with **clickable citation pills (`[1] P2`)** that jump across pages and pulse-highlight the exact line on the PDF.
-  - **Strict Anti-Hallucination Abstention**: clearly labels answers as `Grounded · N source(s)` or `Not in document` when supporting evidence is absent, plus 1-click **Add to Reviewer Notes** integration and zero-key Demo support.
-- **Model-Agnostic / Session BYOK AI Routing (Enterprise & GDPR-Friendly)**
-  - **In-Browser Session BYOK**: Visitors can click **`Set BYOK Key`** in the header to test their own real PDFs/images with OpenAI, Gemini, Claude, or Custom endpoints — keys stay strictly in `sessionStorage` and are sent via per-request headers with zero server-side persistence.
-  - **Self-Hosted & OpenAI-Compatible Endpoints**: Drop-in support for private **Ollama / vLLM** deployments (zero external data egress for strict GDPR/HIPAA compliance), **Azure OpenAI**, or optional low-cost OpenAI-compatible engines via `CUSTOM_LLM_BASE_URL`.
-  - **Zero-Friction Demo Mode**: Auto-generates realistic English & Chinese commercial PDFs (3-row SaaS Invoice, 2-page MSA Contract, Tech Resume) with intentional low-confidence & math-mismatch flags so clients can test the full workflow in 15 seconds without API keys.
-- **Human-in-the-Loop Diff Audit & Power-User Shortcuts**
-  - Live inline red/green Diff comparison (`AI Original` → `Human Fix`), single-field one-click revert, verification checkboxes, and dedicated **Diff Audit** view.
-  - Keyboard shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft) and full status lifecycle (`In Review` → `Approved & Locked` / `Rejected` / `Unlock`).
-- **Custom Schema Template Builder**
-  - Visual no-code schema editor to create, clone, and manage custom extraction templates for any vertical (includes a 1-click *International Air Waybill / Logistics* starter draft).
-- **Developer REST API Drawer, 3-Sheet Excel Export & Signed ERP Webhooks**
-  - Built-in **`API`** integration modal generating ready-to-copy `cURL`, `Python`, `Node.js`, and HMAC verification snippets for ERP / n8n / Make / Zapier workflows.
-  - Multi-select batch export to **3-sheet styled Excel (`.xlsx`: `Extracted_Data` + `Diff_Audit_Trail` + `Line_Items`)**, **UTF-8 BOM CSV**, and **JSON**.
-  - Production-grade Webhook console with **HMAC-SHA256 signing (`X-DocPulse-Signature`)**, custom signing secret, payload preview, simulated/live HTTP POST, delivery logs, and **1-click retry**.
-- **ROI & Prompt Tuning Analytics Dashboard**
-  - Tracks first-pass AI field accuracy (derived from human Diffs), estimated labor time saved, token cost, latency by model, and **Most Frequently Corrected Fields** to guide prompt iteration.
-- **Full English / Chinese Bilingual Support (`?lang=en` / `?lang=zh`)**
-  - Instant UI & commercial sample PDF switching for both international and Chinese enterprise clients.
+| Vertical | What DocPulse AI Automates | Key Built-in Proof Points |
+| :--- | :--- | :--- |
+| **Finance & AP Automation** | Invoices, receipts, purchase orders, vendor bills | 3-row **Line Items table extraction**, real-time **financial math cross-check** (`Subtotal + Tax == Total`, `Sum(Line Items) == Subtotal`), 3-sheet Excel & signed ERP Webhook |
+| **Legal & Contract Ops** | MSAs, service agreements, vendor contracts | Multi-page **cross-page BBox jump**, contract **date-order validation**, grounded **Ask AI** clause audit with strict anti-hallucination abstention |
+| **HR & Recruiting (ATS)** | Unstructured PDF/image resumes & CVs | Batch upload with **Auto-Classify routing**, structured candidate schema, email regex check, bulk Excel/CSV/JSON export |
+| **Logistics & Custom Verticals** | Air waybills, bills of lading, customs & medical forms | No-code **Schema Template Builder** (includes 1-click *International Air Waybill* starter) + **REST API** (`cURL` / `Python` / `Node.js`) for n8n, Make, Zapier & ERP |
 
 ---
 
-## Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)
+## Core Capabilities
+
+### 1. Multi-Row Line Items (`table`) & Deterministic Business Validation
+- **Flat + Nested Table Extraction**: Supports both scalar header fields and **multi-row `table` line items** (`description`, `qty`, `unit_price`, `amount`) with inline cell editing, add/delete rows, Diff tracking, and **row-level visual BBox highlighting** on the original document.
+- **AI Extraction + Deterministic Rule Guardrails**: Built-in dual-side validation engine (`backend/app/services/validator.py` + `frontend/src/lib/validator.ts`) supports `math_sum`, `table_sum`, `date_order`, and `regex` rules. Math discrepancies (e.g. `Subtotal + Tax ≠ Total`, showing exact delta `+60.00`) trigger instant red alerts and flip green in real time the moment a reviewer fixes the value.
+
+### 2. Auto-Classify Routing & Async 4-Step Pipeline
+- **Auto-Classify & Template Routing (`template_id="auto"`)**: Drop mixed batches of invoices, contracts, and resumes without manually picking templates. Uses fast LLM classification when a key is active, with a bilingual weighted heuristic classifier fallback in zero-key mode, displaying `Auto-Routed` confidence badges in the queue and workbench.
+- **Async Background Processing**: `POST /api/documents/upload-async` + `GET /api/documents/{id}/status` avoids gateway timeouts on large multi-page PDFs and powers a live **4-step progress bar** (`1. Render Pages → 2. Auto-Classify → 3. AI Extract → 4. BBox & Check`).
+
+### 3. Bidirectional Visual Grounding & Smart Label Avoidance
+- Side-by-side split workbench: interactive multi-page PDF/image canvas (`55%–200%` zoom, fit-width, all-boxes/active-only toggle) paired with the live verification form.
+- **Collision-Aware BBox Labels**: Automatically detects adjacent bounding boxes above a target region (such as stacked invoice totals) and repositions floating labels to the side so neighboring figures are never obscured.
+- Color-coded visual states: **Blue** (high confidence), **Dashed Amber** (low confidence `<80%`), **Emerald** (verified), **Violet** (human edited), **Cyan** (Ask AI / Line Item citation).
+
+### 4. Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)
+- Built-in workbench chat tab for verifying tax discrepancies, liquidated damages, payment milestones, or candidate fit — every citation pill (`[1] P2`) jumps across pages and pulse-highlights the exact source line.
+- **Strict Anti-Hallucination Abstention**: Distinguishes `Grounded · N source(s)` vs `Not in document` (refuses to fabricate facts), with 1-click **Add to Reviewer Notes** and zero-key demo support.
+
+### 5. Model-Agnostic AI Routing & In-Browser Session BYOK
+- **In-Browser Session BYOK**: Visitors can click **`Set BYOK Key`** in the top bar to test their own real PDFs/images with **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-2.5-flash`)**, **Anthropic Claude (`claude-3-5-sonnet`)**, or **Custom OpenAI-Compatible** endpoints. Keys stay strictly in `sessionStorage` and are sent via per-request `X-BYOK-*` headers — never stored or logged on the server.
+- **Private / Self-Hosted Ready**: Connect local **Ollama / vLLM** or **Azure OpenAI** via `CUSTOM_LLM_BASE_URL` for zero external data egress (GDPR / HIPAA friendly).
+- **Zero-Key Bilingual Commercial Demo**: Includes a dismissible **15-second guided tour** and auto-generated English & Chinese commercial samples (3-row SaaS Invoice, 2-page MSA Contract, Tech Resume).
+
+### 6. Human-in-the-Loop Diff Review, 3-Sheet Excel & Developer API Integration
+- **Inline Diff Audit & Shortcuts**: Live red-strikethrough (`AI Original`) → green (`Human Fix`) diffs, single-field revert, dedicated **Diff Audit** tab, approval locking/reopening, and shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft).
+- **3-Sheet Styled Excel Export**: Multi-select batch export to `.xlsx` (**Sheet 1:** `Extracted_Data`, **Sheet 2:** `Diff_Audit_Trail`, **Sheet 3:** `Line_Items`), UTF-8 BOM `.csv`, and structured `.json`.
+- **Developer REST API Modal & Production Webhooks**:
+  - Click **`API`** in the header to copy ready-to-run `cURL`, `Python`, `Node.js`, and **HMAC-SHA256 verification** code for any template (or `auto`).
+  - Webhook delivery includes `X-DocPulse-Timestamp` + `X-DocPulse-Signature` (`t=<ts>,v1=<hmac_sha256>`), custom signing secret, simulated/live push, delivery logs, and **1-click retry**.
+- **ROI & Prompt Tuning Analytics**: Computes first-pass AI field accuracy from real human diffs, labor minutes saved, token cost, per-engine latency, and **Top Corrected Fields**.
+
+---
+
+## Security & Production Hardening
+
+DocPulse AI is hardened for both public cloud demos and private enterprise deployments:
+
+- **Outbound SSRF Protection (`backend/app/services/url_security.py`)**: Strictly validates both Webhook `target_url` and `X-BYOK-Base-Url` against non-HTTP(S) schemes, embedded credentials, restricted hostnames (`localhost`, `*.local`, `*.internal`, `metadata.google.internal`), and DNS-resolved IPv4/IPv6 ranges (blocking loopback `127.0.0.0/8`, `::1`, RFC1918 private networks, AWS/GCP/Azure link-local metadata `169.254.169.254`, CGNAT / Alibaba Cloud metadata `100.64.0.0/10`, and IPv4-mapped IPv6 bypasses). Live Webhook requests enforce `follow_redirects=False` to prevent 302 redirect SSRF bypasses.
+- **Zero-Storage Session BYOK**: User-supplied API keys are passed strictly via HTTP headers (`X-BYOK-*`) and never written to SQLite, disk, or application logs.
+- **HMAC-SHA256 Signed Webhooks & Safe Secret Handling**: Every delivery signs `"{timestamp}.{raw_body}"` with SHA-256 HMAC. Retry secrets (`POST /api/exports/webhook/{log_id}/retry`) are accepted only via JSON request body or `X-DocPulse-Signing-Secret` header — never via URL query strings — keeping secrets out of proxy and gateway access logs.
+- **On-Premise Flexibility**: Set `ALLOW_PRIVATE_NETWORK_URLS=true` in `backend/.env` only when deploying inside an isolated VPC to reach local Ollama or internal ERP endpoints.
+
+---
+
+## Interface Preview
+
+### Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)
 
 <p align="center">
   <img src="docs/screenshots/ask-ai-citations.png" alt="DocPulse AI Ask AI grounded document Q&A tab with strict grounding badge, clickable cross-page citations, and cyan visual BBox highlight on Page 2 of a 2-page MSA contract" width="100%" />
 </p>
 
-## Cross-Page Grounding & Diff Audit Workflow
+### Cross-Page Grounding & Diff Audit Workflow
 
 <p align="center">
   <img src="docs/screenshots/contract-audit.png" alt="DocPulse AI 2-page MSA contract cross-page jump highlighting, Diff Audit summary, and Approved locked workflow banner" width="100%" />
 </p>
-
-## Interface Preview
 
 | Intake Hub, Demo Samples & Batch Export | Enterprise ERP Webhook Push & Logs |
 | :---: | :---: |
@@ -83,26 +108,49 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **A
 
 ```mermaid
 flowchart LR
-    A["PDF / Image Upload<br/>(Batch & Mobile Camera)"] --> B["PyMuPDF Renderer<br/>& Text-Layer Parser"]
-    B --> C{"Model-Agnostic Router (BYOK)"}
-    C -->|"Vision / Multimodal"| D["OpenAI · Gemini · Claude<br/>(2D BBox Grounding)"]
-    C -->|"Private / Self-Hosted"| E["Ollama · vLLM · Azure<br/>(OpenAI-Compatible)"]
-    C -->|"Instant Demo"| F["Bilingual Commercial<br/>Sample Engine"]
-    D & E & F --> G["Split-Screen Workbench<br/>(Bidirectional BBox Highlight)"]
-    G --> Q["Grounded Ask AI Q&A<br/>(Clickable Visual Citations)"]
-    G --> H["Human-in-the-Loop Review<br/>(Inline Diff + Approval Lock)"]
-    H --> I["Styled Excel / CSV / JSON<br/>& ERP Webhook Push"]
+    A["PDF / Image Upload<br/>(Batch · Camera · Async Queue)"] --> B["PyMuPDF Renderer<br/>& Text-Layer Parser"]
+    B --> CL["Auto-Classify Router<br/>(LLM or Bilingual Heuristic)"]
+    CL --> C{"Model-Agnostic Router<br/>(Session BYOK → Server Env → Demo)"}
+    C -->|"Vision / Multimodal"| D["OpenAI · Gemini · Claude<br/>(Flat Fields + Table Line Items + BBox)"]
+    C -->|"Private / Self-Hosted"| E["Ollama · vLLM · Azure<br/>(SSRF-Guarded Base URL)"]
+    C -->|"Zero-Key Demo"| F["Bilingual Commercial<br/>Sample Engine (3-Row Invoice)"]
+    D & E & F --> V["Deterministic Validation Engine<br/>(Math Sum · Table Sum · Date · Regex)"]
+    V --> G["Split-Screen Workbench<br/>(Smart-Avoidance BBox + Editable Table)"]
+    G --> Q["Grounded Ask AI Q&A<br/>(Anti-Hallucination + Visual Citations)"]
+    G --> H["Human-in-the-Loop Diff Review<br/>(Live Validation + Approval Lock)"]
+    H --> I["3-Sheet Excel / CSV / JSON<br/>& HMAC-Signed Webhook (SSRF-Guarded)"]
     H --> J["ROI & Prompt Tuning<br/>Analytics Dashboard"]
 ```
 
 ---
 
+## Core REST API Endpoints
+
+Interactive OpenAPI / Swagger docs are served at **`/docs`**.
+
+| Method & Path | Description |
+| :--- | :--- |
+| `GET /api/health` | Service health & configured server-side provider capabilities |
+| `POST /api/documents/upload` | Synchronous upload + Auto-Classify (`template_id=auto`) + extraction + validation |
+| `POST /api/documents/upload-async` | Asynchronous upload returning `202 Accepted` + `document_id` |
+| `GET /api/documents/{id}/status` | Live 4-step job progress (`rendering` → `classifying` → `extracting` → `validating` → `completed`) |
+| `POST /api/documents/demo/{sample_key}` | Generate & extract built-in bilingual commercial PDFs (`invoice` / `contract` / `resume`) |
+| `PATCH /api/documents/{id}/review` | Save human edits (flat + `table` rows), recompute Diff & accuracy, approve/reject/reopen |
+| `POST /api/documents/{id}/ask` | Grounded multi-turn document Q&A with clickable BBox citations |
+| `GET/POST/PUT/DELETE /api/templates` | No-code extraction template & validation rule CRUD |
+| `POST /api/exports/download` | Single/batch export to 3-sheet `.xlsx` (`Extracted_Data`, `Diff_Audit_Trail`, `Line_Items`), `.csv`, `.json` |
+| `POST /api/exports/webhook` | Push HMAC-SHA256 signed JSON payload to simulated or SSRF-checked HTTP(S) endpoint |
+| `POST /api/exports/webhook/{log_id}/retry` | Retry a previous Webhook delivery (secret passed via JSON body or `X-DocPulse-Signing-Secret` header) |
+| `GET /api/analytics/overview` | ROI metrics, first-pass AI accuracy, latency/tokens by engine & top corrected fields |
+
+---
+
 ## Quick Start
 
-### Option 1: Docker One-Command Private Deployment (Recommended for Production)
+### Option 1: Docker One-Command Private Deployment (Recommended)
 
 ```bash
-# 1. Optional: configure your BYOK provider keys (OpenAI / Gemini / Claude / Self-Hosted)
+# 1. Optional: configure BYOK provider keys (leave blank to run zero-key Demo Mode)
 cp backend/.env.example backend/.env
 
 # 2. Build & start single-container full-stack app (FastAPI serves built React SPA)
@@ -126,34 +174,54 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 ```bash
-# Frontend (in a second terminal)
+# Frontend (second terminal)
 cd frontend
 npm install
 npm run dev
 ```
 
 - Frontend Dev Server: `http://localhost:5173`
-- Backend Swagger API Docs: `http://127.0.0.1:8000/docs`
-- Windows users can also double-click `start-dev.bat` at the repository root.
+- Backend Swagger Docs: `http://127.0.0.1:8000/docs`
+- Windows users can double-click `start-dev.bat` at the repository root.
 
 ---
 
-## Environment Variables (`backend/.env` — BYOK)
+## Environment Variables (`backend/.env`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `OPENAI_API_KEY` | `""` | OpenAI API key for multimodal Vision extraction (`gpt-4o` / `gpt-4o-mini`) |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI API base URL |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI Vision model ID |
-| `GEMINI_API_KEY` | `""` | Google Gemini API key (multimodal PDF/image + 2D BBox extraction) |
+| `GEMINI_API_KEY` | `""` | Google Gemini API key (multimodal PDF/image + 2D BBox grounding) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
-| `ANTHROPIC_API_KEY` | `""` | Anthropic Claude API key (high-accuracy multimodal & contract extraction) |
+| `ANTHROPIC_API_KEY` | `""` | Anthropic Claude API key (high-accuracy contracts & complex layouts) |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic API base URL |
 | `ANTHROPIC_MODEL` | `claude-3-5-sonnet-latest` | Claude model ID |
-| `CUSTOM_LLM_BASE_URL` | `""` | Self-hosted (Ollama / vLLM / Azure) or optional low-cost OpenAI-compatible endpoint (e.g. DeepSeek) |
-| `CUSTOM_LLM_API_KEY` | `""` | API key for the custom OpenAI-compatible endpoint (optional for local Ollama) |
-| `CUSTOM_LLM_MODEL` | `""` | Model ID for the custom endpoint |
+| `CUSTOM_LLM_BASE_URL` | `""` | Self-hosted (Ollama / vLLM / Azure) or OpenAI-compatible endpoint |
+| `CUSTOM_LLM_API_KEY` | `""` | API key for custom endpoint (optional for local Ollama) |
+| `CUSTOM_LLM_MODEL` | `""` | Model ID for custom endpoint |
 | `ENABLE_DEMO_MODE` | `true` | Enables zero-key bilingual commercial sample demos |
+| `ALLOW_PRIVATE_NETWORK_URLS` | `false` | SSRF guard switch — keep `false` on public cloud; set `true` only in isolated on-premise networks for local Ollama/ERP |
 
-> **Data Privacy & Compliance**: DocPulse AI runs as a self-contained single Docker container inside your own VPC or on-premise server. Combine **BYOK** (OpenAI Enterprise / Azure OpenAI / Vertex / Claude) or a **local Ollama / vLLM** endpoint to keep sensitive invoices and contracts 100% within your compliance boundary.
+---
+
+## Automated Verification Suite
+
+```bash
+cd backend
+# Windows PowerShell
+$env:PYTHONPATH="."
+.\.venv\Scripts\python.exe tests\test_phase0.py
+.\.venv\Scripts\python.exe tests\test_phase1.py
+.\.venv\Scripts\python.exe tests\test_phase3.py
+.\.venv\Scripts\python.exe tests\test_phase4.py
+.\.venv\Scripts\python.exe tests\test_phase5.py
+.\.venv\Scripts\python.exe tests\test_phase6_qa.py
+.\.venv\Scripts\python.exe tests\test_phase7_pro_features.py
+```
+
+Covers schema CRUD, bilingual PDF rendering & BBox grounding, Line Items table extraction & 3-sheet Excel export, deterministic financial math validation, Auto-Classify routing, async job progress, grounded Ask AI + anti-hallucination abstention, HMAC-SHA256 Webhook signing & retry, and SSRF protection across 9 restricted target vectors.
 
 ---
 
@@ -163,26 +231,38 @@ npm run dev
 docpulse-ai/
 ├── backend/
 │   ├── app/
-│   │   ├── api/            # health, templates, documents, exports, analytics
-│   │   ├── services/       # pdf_parser, extractor (OpenAI/Gemini/Claude/Custom/Demo), demo_samples
-│   │   ├── models.py       # SQLAlchemy ORM (Template, Document, Extraction, WebhookLog)
-│   │   ├── schemas.py      # Pydantic v2 contracts
-│   │   └── main.py         # FastAPI app + production SPA hosting
-│   └── tests/              # End-to-end tests across all phases
+│   │   ├── api/                 # health, templates, documents (sync/async/ask/review), exports, analytics
+│   │   ├── services/
+│   │   │   ├── pdf_parser.py    # PyMuPDF high-DPI renderer & character-level BBox locator
+│   │   │   ├── classifier.py    # Auto-Classify & template router (LLM + bilingual heuristic)
+│   │   │   ├── extractor.py     # Model-agnostic extractor (OpenAI/Gemini/Claude/Custom/Demo + Line Items)
+│   │   │   ├── validator.py     # Deterministic rule engine (math_sum, table_sum, date_order, regex)
+│   │   │   ├── document_qa.py   # Grounded Document Q&A with clickable BBox citations
+│   │   │   ├── runtime_byok.py  # Zero-storage per-request Session BYOK header parser
+│   │   │   ├── url_security.py  # Outbound URL SSRF validator (IPv4/IPv6/DNS/Metadata guard)
+│   │   │   └── demo_samples.py  # Bilingual EN/ZH commercial PDF generator (3-row invoice, 2p contract, resume)
+│   │   ├── database.py          # SQLAlchemy session + idempotent SQLite column migration
+│   │   ├── models.py            # ORM models (Template, Document, Extraction, WebhookLog)
+│   │   ├── schemas.py           # Pydantic v2 contracts
+│   │   ├── seed.py              # Built-in templates & validation rules seeder
+│   │   └── main.py              # FastAPI app + single-container SPA hosting
+│   └── tests/                   # End-to-end test suite (Phase 0 – Phase 7)
 ├── frontend/
 │   └── src/
-│       ├── components/     # IntakeView, WorkbenchView, DocumentCanvas, TemplatesView, AnalyticsView, WebhookModal
-│       ├── i18n/           # Bilingual EN/ZH dictionary & localized schema labels
-│       └── lib/api.ts      # Typed API client
-├── Dockerfile              # Multi-stage single-container production build
-├── docker-compose.yml      # Private deployment orchestration
-└── start-dev.bat           # Windows one-click dev launcher
+│       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
+│       │                        # TemplatesView, AnalyticsView, WebhookModal, ByokModal, ApiIntegrationModal
+│       ├── i18n/                # Full EN/ZH bilingual dictionary & localized schema labels
+│       ├── lib/                 # api.ts, byok.ts (sessionStorage), validator.ts (real-time math/rule engine)
+│       └── types/               # Strict TypeScript API contracts
+├── Dockerfile                   # Multi-stage single-container production build
+├── docker-compose.yml           # Private deployment orchestration
+└── start-dev.bat                # Windows one-click dev launcher
 ```
 
 ---
 
 ## Custom Enterprise Adaptation & Contact
 
-Need this workbench customized for your business documents (customs declarations, medical claims, purchase orders, ERP/SAP/Feishu/Airtable connectors, or on-premise deployment)?
+Need DocPulse AI tailored to your industry documents (AP invoices, purchase orders, customs declarations, medical claims, ERP/SAP/NetSuite/n8n/Zapier/Feishu connectors, or private VPC deployment)?
 
 - **Upwork**: [Hire me on Upwork](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)
