@@ -601,6 +601,7 @@ const BUILTIN_FIELD_LABELS_EN: Record<string, string> = {
   amount_excl_tax: 'Subtotal (Excl. Tax)',
   tax_amount: 'Tax Amount',
   total_amount: 'Total Amount Due',
+  line_items: 'Line Items Table',
 
   contract_title: 'Contract Title',
   contract_no: 'Contract Number',
@@ -633,6 +634,7 @@ const BUILTIN_FIELD_DESC_EN: Record<string, string> = {
   amount_excl_tax: 'Numeric subtotal before taxes',
   tax_amount: 'Numeric sales tax or VAT amount',
   total_amount: 'Numeric grand total payable',
+  line_items: 'Multi-row billed products or services table (description, qty, unit price, amount)',
 
   contract_title: 'Main title on the front page of the agreement',
   contract_no: 'Reference code or contract ID',

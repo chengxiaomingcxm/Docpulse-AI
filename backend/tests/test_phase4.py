@@ -70,10 +70,11 @@ def test_phase4_templates_exports_webhook() -> None:
             )
             assert r_xlsx.status_code == 200
             wb = load_workbook(BytesIO(r_xlsx.content))
-            assert wb.sheetnames == ["Extracted_Data", "Diff_Audit_Trail"]
+            assert wb.sheetnames == ["Extracted_Data", "Diff_Audit_Trail", "Line_Items"]
             assert wb["Extracted_Data"].max_row == 3  # 1 表头 + 2 文档
             assert wb["Diff_Audit_Trail"].max_row == 2  # 1 表头 + 1 Diff
-            print("  [OK] Excel export verified (2 sheets, data + Diff audit)")
+            assert wb["Line_Items"].max_row == 4  # 1 表头 + 3 发票明细行
+            print("  [OK] Excel export verified (3 sheets: data + Diff audit + Line_Items)")
 
             # 4. 导出 CSV 与 JSON
             r_csv = client.post(

@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-FieldType = Literal["text", "number", "currency", "date", "email", "phone", "list"]
+FieldType = Literal["text", "number", "currency", "date", "email", "phone", "list", "table"]
 DocumentStatus = Literal["pending", "processing", "reviewing", "approved", "rejected", "failed"]
 ProviderType = Literal["openai", "gemini", "claude", "custom", "demo"]
 
@@ -19,6 +19,8 @@ class TemplateFieldSchema(BaseModel):
     required: bool = Field(default=False, description="是否必填")
     description: str = Field(default="", description="给 AI 的提取规则说明")
     example: str = Field(default="", description="示例值")
+    # 当 field_type == "table" 时，定义明细表子列 [{ key, label, type }]
+    columns: list[dict[str, Any]] | None = Field(default=None, description="表格子列定义")
 
 
 class TemplateCreate(BaseModel):
@@ -28,6 +30,7 @@ class TemplateCreate(BaseModel):
     category: str = Field(default="custom", max_length=64)
     description: str = Field(default="")
     fields_schema: list[TemplateFieldSchema] = Field(..., min_length=1)
+    validation_rules: list[dict[str, Any]] = Field(default_factory=list)
     system_prompt: str = Field(default="")
 
 
@@ -38,6 +41,7 @@ class TemplateUpdate(BaseModel):
     category: str | None = Field(default=None, max_length=64)
     description: str | None = None
     fields_schema: list[TemplateFieldSchema] | None = None
+    validation_rules: list[dict[str, Any]] | None = None
     system_prompt: str | None = None
 
 
@@ -51,6 +55,7 @@ class TemplateOut(BaseModel):
     category: str
     description: str
     fields_schema: list[dict[str, Any]]
+    validation_rules: list[dict[str, Any]] = Field(default_factory=list)
     system_prompt: str
     is_builtin: bool
     created_at: datetime
@@ -110,6 +115,21 @@ class ExtractionOut(BaseModel):
     updated_at: datetime
 
 
+class ValidationResultItem(BaseModel):
+    """单条确定性业务规则校验结果。"""
+
+    rule_id: str
+    type: str
+    name_zh: str
+    name_en: str
+    passed: bool
+    severity: str = "error"
+    involved_keys: list[str] = Field(default_factory=list)
+    delta: str | None = None
+    message_zh: str
+    message_en: str
+
+
 class DocumentListItem(BaseModel):
     """文档列表项摘要。"""
 
@@ -127,6 +147,9 @@ class DocumentListItem(BaseModel):
     model_name: str
     processing_ms: int
     is_demo_sample: bool
+    auto_classified: bool = False
+    classification_confidence: float | None = None
+    classification_reason: str | None = None
     low_confidence_count: int = 0
     modified_fields_count: int = 0
     accuracy_score: float | None = None
@@ -135,7 +158,7 @@ class DocumentListItem(BaseModel):
 
 
 class DocumentDetailOut(BaseModel):
-    """文档详情（包含页面元数据、模板定义与完整提取结果）。"""
+    """文档详情（包含页面元数据、模板定义、业务校验结果与完整提取结果）。"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -155,10 +178,14 @@ class DocumentDetailOut(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     is_demo_sample: bool
+    auto_classified: bool = False
+    classification_confidence: float | None = None
+    classification_reason: str | None = None
     created_at: datetime
     updated_at: datetime
     reviewed_at: datetime | None = None
     extraction: ExtractionOut | None = None
+    validation_results: list[ValidationResultItem] = Field(default_factory=list)
 
 
 class SystemStatusOut(BaseModel):

@@ -5,7 +5,8 @@ export type FieldType =
   | 'date'
   | 'email'
   | 'phone'
-  | 'list';
+  | 'list'
+  | 'table';
 
 export type DocumentStatus =
   | 'pending'
@@ -16,10 +17,55 @@ export type DocumentStatus =
   | 'failed';
 
 export type ProviderType = 'openai' | 'gemini' | 'claude' | 'custom' | 'demo';
+export type ByokProvider = 'openai' | 'gemini' | 'claude' | 'custom';
 export type SelectableProvider = 'auto' | ProviderType;
 export type ReviewAction = 'save_draft' | 'approve' | 'reject' | 'reopen';
 export type ExportFormat = 'xlsx' | 'csv' | 'json';
 export type NavTab = 'workspace' | 'templates' | 'analytics';
+
+export interface RuntimeByokConfig {
+  provider: ByokProvider;
+  apiKey: string;
+  baseUrl?: string;
+  model?: string;
+}
+
+export interface TableColumnDef {
+  key: string;
+  label: string;
+  type?: string;
+}
+
+export interface ValidationRule {
+  id: string;
+  type: 'math_sum' | 'table_sum' | 'date_order' | 'regex';
+  name_zh?: string;
+  name_en?: string;
+  severity?: 'error' | 'warning';
+  left_keys?: string[];
+  right_key?: string;
+  table_key?: string;
+  column_key?: string;
+  target_key?: string;
+  start_key?: string;
+  end_key?: string;
+  field_key?: string;
+  pattern?: string;
+  tolerance?: number;
+}
+
+export interface ValidationResultItem {
+  rule_id: string;
+  type: string;
+  name_zh: string;
+  name_en: string;
+  passed: boolean;
+  severity: 'error' | 'warning' | string;
+  involved_keys: string[];
+  delta: string | null;
+  message_zh: string;
+  message_en: string;
+}
 
 export interface TemplateBreakdownItem {
   template_id: string;
@@ -66,7 +112,7 @@ export interface AnalyticsOverview {
 
 export interface ReviewFieldPatch {
   key: string;
-  value: string | number | null;
+  value: string | number | Record<string, unknown>[] | null;
   reviewed: boolean;
 }
 
@@ -76,6 +122,7 @@ export interface TemplatePayload {
   description: string;
   system_prompt: string;
   fields_schema: TemplateFieldSchema[];
+  validation_rules?: ValidationRule[];
 }
 
 export interface WebhookLogItem {
@@ -85,7 +132,29 @@ export interface WebhookLogItem {
   status_code: number;
   success: boolean;
   response_excerpt: string;
+  signature_header?: string;
   created_at: string;
+}
+
+export interface AsyncUploadAccepted {
+  document_id: string;
+  filename: string;
+  status: string;
+  stage: 'rendering' | 'classifying' | 'extracting' | 'validating' | 'completed' | 'failed';
+  progress: number;
+}
+
+export interface DocumentJobStatus {
+  document_id: string;
+  filename: string;
+  status: DocumentStatus;
+  stage: 'rendering' | 'classifying' | 'extracting' | 'validating' | 'completed' | 'failed';
+  progress: number;
+  template_id: string;
+  template_name: string;
+  auto_classified: boolean;
+  classification_confidence: number | null;
+  error_message: string | null;
 }
 
 export interface BatchUploadItem {
@@ -93,6 +162,8 @@ export interface BatchUploadItem {
   filename: string;
   status: 'queued' | 'uploading' | 'done' | 'error';
   documentId?: string;
+  routedTemplateName?: string;
+  autoClassified?: boolean;
   error?: string;
 }
 
@@ -103,6 +174,7 @@ export interface TemplateFieldSchema {
   required: boolean;
   description: string;
   example: string;
+  columns?: TableColumnDef[];
 }
 
 export interface Template {
@@ -111,6 +183,7 @@ export interface Template {
   category: string;
   description: string;
   fields_schema: TemplateFieldSchema[];
+  validation_rules?: ValidationRule[];
   system_prompt: string;
   is_builtin: boolean;
   created_at: string;
@@ -121,7 +194,7 @@ export interface ExtractedFieldItem {
   key: string;
   label: string;
   field_type: string;
-  value: string | number | null;
+  value: string | number | Record<string, unknown>[] | null;
   confidence: number;
   page: number;
   bbox: [number, number, number, number] | null;
@@ -172,6 +245,9 @@ export interface DocumentListItem {
   model_name: string;
   processing_ms: number;
   is_demo_sample: boolean;
+  auto_classified?: boolean;
+  classification_confidence?: number | null;
+  classification_reason?: string | null;
   low_confidence_count: number;
   modified_fields_count: number;
   accuracy_score: number | null;
@@ -196,10 +272,14 @@ export interface DocumentDetail {
   prompt_tokens: number;
   completion_tokens: number;
   is_demo_sample: boolean;
+  auto_classified?: boolean;
+  classification_confidence?: number | null;
+  classification_reason?: string | null;
   created_at: string;
   updated_at: string;
   reviewed_at: string | null;
   extraction: Extraction | null;
+  validation_results?: ValidationResultItem[];
 }
 
 export interface DemoSampleInfo {

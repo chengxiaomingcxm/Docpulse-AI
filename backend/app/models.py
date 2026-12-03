@@ -30,8 +30,10 @@ class Template(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="general")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # 字段定义列表: [{ key, label, field_type, required, description, example }]
+    # 字段定义列表: [{ key, label, field_type, required, description, example, columns? }]
     fields_schema: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    # 确定性跨字段业务校验规则列表: [{ id, type, name_zh, name_en, severity, ... }]
+    validation_rules: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
     is_builtin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -73,6 +75,10 @@ class Document(Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     is_demo_sample: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 自动单据类型识别与路由元数据
+    auto_classified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    classification_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    classification_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow

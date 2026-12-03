@@ -1,8 +1,10 @@
 import type {
   AnalyticsOverview,
+  AsyncUploadAccepted,
   DemoSampleInfo,
   DocumentAskResponse,
   DocumentDetail,
+  DocumentJobStatus,
   DocumentListItem,
   ExportFormat,
   QAHistoryMessage,
@@ -14,6 +16,8 @@ import type {
   TemplatePayload,
   WebhookLogItem,
 } from '../types';
+
+import { getByokHeaders } from './byok';
 
 async function parseErrorMessage(res: Response): Promise<string> {
   try {
@@ -32,6 +36,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     ...options,
     headers: {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+      ...getByokHeaders(),
       ...(options?.headers ?? {}),
     },
   });
@@ -66,6 +71,20 @@ export const api = {
       body: form,
     });
   },
+
+  uploadDocumentAsync: (file: File, templateId: string, provider: SelectableProvider) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('template_id', templateId);
+    form.append('provider', provider);
+    return request<AsyncUploadAccepted>('/api/documents/upload-async', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  getDocumentStatus: (documentId: string) =>
+    request<DocumentJobStatus>(`/api/documents/${documentId}/status`),
 
   loadDemoSample: (
     sampleKey: string,
@@ -175,15 +194,29 @@ export const api = {
   getWebhookPreview: (documentId: string) =>
     request<Record<string, unknown>>(`/api/exports/webhook-preview/${documentId}`),
 
-  pushWebhook: (documentId: string, targetUrl: string, simulate: boolean) =>
+  pushWebhook: (
+    documentId: string,
+    targetUrl: string,
+    simulate: boolean,
+    signingSecret = ''
+  ) =>
     request<WebhookLogItem>('/api/exports/webhook', {
       method: 'POST',
       body: JSON.stringify({
         document_id: documentId,
         target_url: targetUrl,
         simulate,
+        signing_secret: signingSecret,
       }),
     }),
+
+  retryWebhook: (logId: string, signingSecret = '') =>
+    request<WebhookLogItem>(
+      `/api/exports/webhook/${encodeURIComponent(logId)}/retry${
+        signingSecret ? `?signing_secret=${encodeURIComponent(signingSecret)}` : ''
+      }`,
+      { method: 'POST' }
+    ),
 
   listWebhookLogs: (documentId?: string) =>
     request<WebhookLogItem[]>(

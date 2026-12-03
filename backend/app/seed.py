@@ -88,6 +88,43 @@ BUILTIN_TEMPLATES = [
                 "description": "价税合计小写总金额，仅保留数字",
                 "example": "13568.00",
             },
+            {
+                "key": "line_items",
+                "label": "费用/商品明细表",
+                "field_type": "table",
+                "required": False,
+                "description": "逐行提取票面商品或服务明细（项目名称、数量、单价、金额）",
+                "example": "[]",
+                "columns": [
+                    {"key": "description", "label": "项目名称", "type": "text"},
+                    {"key": "qty", "label": "数量", "type": "number"},
+                    {"key": "unit_price", "label": "单价", "type": "currency"},
+                    {"key": "amount", "label": "金额", "type": "currency"},
+                ],
+            },
+        ],
+        "validation_rules": [
+            {
+                "id": "invoice_math_total",
+                "type": "math_sum",
+                "name_zh": "价税合计财务勾稽",
+                "name_en": "Invoice Total Math Cross-Check",
+                "left_keys": ["amount_excl_tax", "tax_amount"],
+                "right_key": "total_amount",
+                "tolerance": 0.02,
+                "severity": "error",
+            },
+            {
+                "id": "invoice_line_items_sum",
+                "type": "table_sum",
+                "name_zh": "明细行合计校验",
+                "name_en": "Line Items Sum Check",
+                "table_key": "line_items",
+                "column_key": "amount",
+                "target_key": "amount_excl_tax",
+                "tolerance": 0.02,
+                "severity": "warning",
+            },
         ],
     },
     {
@@ -173,6 +210,17 @@ BUILTIN_TEMPLATES = [
                 "example": "每逾期一日按合同总额 0.1% 支付违约金；争议提交甲方所在地人民法院诉讼解决",
             },
         ],
+        "validation_rules": [
+            {
+                "id": "contract_date_order",
+                "type": "date_order",
+                "name_zh": "生效日与交付日顺序校验",
+                "name_en": "Contract Date Order Check",
+                "start_key": "effective_date",
+                "end_key": "delivery_deadline",
+                "severity": "error",
+            }
+        ],
     },
     {
         "id": "tpl_resume_cn",
@@ -257,12 +305,23 @@ BUILTIN_TEMPLATES = [
                 "example": "35K-42K · 15薪",
             },
         ],
+        "validation_rules": [
+            {
+                "id": "resume_email_format",
+                "type": "regex",
+                "name_zh": "候选人邮箱格式校验",
+                "name_en": "Candidate Email Format Check",
+                "field_key": "email",
+                "pattern": r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+                "severity": "warning",
+            }
+        ],
     },
 ]
 
 
 def seed_builtin_templates(db: Session) -> None:
-    """若内置模板不存在，则自动写入数据库（幂等操作）。"""
+    """若内置模板不存在则自动写入，若已存在则幂等补齐新增字段（如 line_items 与 validation_rules）。"""
     for item in BUILTIN_TEMPLATES:
         existing = db.get(Template, item["id"])
         if existing is None:
@@ -273,8 +332,19 @@ def seed_builtin_templates(db: Session) -> None:
                     category=item["category"],
                     description=item["description"],
                     fields_schema=item["fields_schema"],
+                    validation_rules=item.get("validation_rules", []),
                     system_prompt=item["system_prompt"],
                     is_builtin=True,
                 )
             )
+        else:
+            # 幂等升级：为老数据库中的内置模板补全 validation_rules 和发票 line_items
+            if not existing.validation_rules and item.get("validation_rules"):
+                existing.validation_rules = item["validation_rules"]
+            existing_keys = {f.get("key") for f in (existing.fields_schema or [])}
+            missing_fields = [
+                f for f in item["fields_schema"] if f.get("key") not in existing_keys
+            ]
+            if missing_fields:
+                existing.fields_schema = [*(existing.fields_schema or []), *missing_fields]
     db.commit()

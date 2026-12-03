@@ -112,7 +112,18 @@ def ensure_demo_sample_pdf(sample_key: str, lang: str = "zh") -> Path:
 
     info = catalog[sample_key]
     out_path = SAMPLES_DIR / info["filename"]
-    if out_path.exists() and out_path.stat().st_size > 1000:
+    # 发票样本已升级为 3 行明细表（v2），若缓存文件为旧版单行发票则自动重建
+    needs_regen = not (out_path.exists() and out_path.stat().st_size > 1000)
+    if not needs_regen and sample_key == "invoice":
+        try:
+            with fitz.open(out_path) as existing_pdf:
+                p1_text = existing_pdf[0].get_text("text") if len(existing_pdf) > 0 else ""
+                marker = "High-Speed Object Storage" if norm_lang == "en" else "高速对象存储服务"
+                if marker not in p1_text:
+                    needs_regen = True
+        except Exception:
+            needs_regen = True
+    if not needs_regen:
         return out_path
 
     if norm_lang == "en":
@@ -188,14 +199,22 @@ def _generate_invoice_pdf_zh(out_path: Path) -> None:
     ]:
         page.insert_text((x, 192), label, fontname=font, fontsize=9.8, color=red)
 
-    page.insert_text((50, 228), "*信息技术服务*企业级AI算力月度订阅费", fontname=font, fontsize=10.2, color=ink)
-    page.insert_text((315, 228), "GPU-Pro-80G", fontname=font, fontsize=9.8, color=muted)
-    page.insert_text((405, 228), "套", fontname=font, fontsize=9.8, color=ink)
-    page.insert_text((462, 228), "1", fontname=font, fontsize=9.8, color=ink)
-    page.insert_text((520, 228), "12800.00", fontname=font, fontsize=9.8, color=ink)
-    page.insert_text((600, 228), "12800.00", fontname=font, fontsize=10.2, color=ink)
-    page.insert_text((688, 228), "6%", fontname=font, fontsize=9.8, color=ink)
-    page.insert_text((735, 228), "768.00", fontname=font, fontsize=10.2, color=ink)
+    # 3 行真实业务商品明细（合计 9800 + 1800 + 1200 = 12800.00，6% 税额合计 768.00）
+    zh_line_items = [
+        ("*信息技术服务*企业级AI算力月度订阅费", "GPU-Pro-80G", "套", "1", "9800.00", "9800.00", "6%", "588.00"),
+        ("*信息技术服务*高速对象存储服务", "OSS-NVMe-2TB", "TB", "2", "900.00", "1800.00", "6%", "108.00"),
+        ("*信息技术服务*7×24专属SLA技术支持", "SLA-Enterprise", "项", "1", "1200.00", "1200.00", "6%", "72.00"),
+    ]
+    for idx, (desc, spec, unit, qty, up, amt, rate, tax) in enumerate(zh_line_items):
+        y = 228 + idx * 28
+        page.insert_text((50, y), desc, fontname=font, fontsize=10.0, color=ink)
+        page.insert_text((315, y), spec, fontname=font, fontsize=9.5, color=muted)
+        page.insert_text((405, y), unit, fontname=font, fontsize=9.5, color=ink)
+        page.insert_text((462, y), qty, fontname=font, fontsize=9.5, color=ink)
+        page.insert_text((520, y), up, fontname=font, fontsize=9.5, color=ink)
+        page.insert_text((600, y), amt, fontname=font, fontsize=10.0, color=ink)
+        page.insert_text((688, y), rate, fontname=font, fontsize=9.5, color=ink)
+        page.insert_text((735, y), tax, fontname=font, fontsize=10.0, color=ink)
 
     page.draw_line((38, 336), (804, 336), color=red, width=0.9)
     page.insert_text((130, 326), "合        计", fontname=font, fontsize=10.5, color=red)
@@ -415,28 +434,54 @@ def _generate_invoice_pdf_en(out_path: Path) -> None:
     page.insert_text((405, 279), "UNIT PRICE", fontname=font_b, fontsize=9.5, color=navy)
     page.insert_text((482, 279), "AMOUNT", fontname=font_b, fontsize=9.5, color=navy)
 
-    page.insert_text((60, 320), "Enterprise AI Compute Cluster - Monthly Subscription", fontname=font_b, fontsize=10.5, color=ink)
-    page.insert_text((60, 338), "Dedicated GPU inference nodes + 99.95% SLA (Oct 2026)", fontname=font, fontsize=9.2, color=muted)
-    page.insert_text((352, 320), "1", fontname=font, fontsize=10.5, color=ink)
-    page.insert_text((408, 320), "$12,800.00", fontname=font, fontsize=10.5, color=ink)
-    page.insert_text((482, 320), "$12,800.00", fontname=font_b, fontsize=10.5, color=ink)
-    page.draw_line((48, 360), (547, 360), color=(0.88, 0.90, 0.94), width=0.8)
+    # 3 行欧美 SaaS 费用明细（9800 + 1800 + 1200 = 12800.00）
+    en_line_items = [
+        (
+            "Enterprise AI Compute Cluster - Monthly Subscription",
+            "Dedicated GPU inference nodes + 99.95% SLA (Oct 2026)",
+            "1",
+            "$9,800.00",
+            "$9,800.00",
+        ),
+        (
+            "High-Speed Object Storage (NVMe 2TB Tier)",
+            "Encrypted document vault & cross-region backup",
+            "2",
+            "$900.00",
+            "$1,800.00",
+        ),
+        (
+            "24/7 Priority Enterprise SLA & Onboarding Support",
+            "Dedicated Slack channel & custom ERP webhook integration",
+            "1",
+            "$1,200.00",
+            "$1,200.00",
+        ),
+    ]
+    for idx, (title, sub, qty, up, amt) in enumerate(en_line_items):
+        y = 314 + idx * 44
+        page.insert_text((60, y), title, fontname=font_b, fontsize=10.0, color=ink)
+        page.insert_text((60, y + 14), sub, fontname=font, fontsize=8.8, color=muted)
+        page.insert_text((352, y), qty, fontname=font, fontsize=10.0, color=ink)
+        page.insert_text((408, y), up, fontname=font, fontsize=10.0, color=ink)
+        page.insert_text((482, y), amt, fontname=font_b, fontsize=10.0, color=ink)
+        page.draw_line((48, y + 24), (547, y + 24), color=(0.90, 0.92, 0.95), width=0.6)
 
     # 汇总金额区
-    page.insert_text((350, 405), "Subtotal (Excl. Tax):", fontname=font, fontsize=10.5, color=muted)
-    page.insert_text((472, 405), "12800.00", fontname=font_b, fontsize=11, color=ink)
-    page.insert_text((350, 432), "Sales Tax (8.0%):", fontname=font, fontsize=10.5, color=muted)
-    page.insert_text((472, 432), "1024.00", fontname=font_b, fontsize=11, color=ink)
-    page.draw_line((350, 448), (547, 448), color=navy, width=1.2)
-    page.draw_rect(fitz.Rect(344, 456, 547, 492), color=None, fill=(0.93, 0.95, 1.0))
-    page.insert_text((354, 479), "TOTAL DUE (USD):", fontname=font_b, fontsize=11, color=navy)
-    page.insert_text((466, 479), "13824.00", fontname=font_b, fontsize=13, color=accent)
+    page.insert_text((350, 472), "Subtotal (Excl. Tax):", fontname=font, fontsize=10.5, color=muted)
+    page.insert_text((472, 472), "12800.00", fontname=font_b, fontsize=11, color=ink)
+    page.insert_text((350, 499), "Sales Tax (8.0%):", fontname=font, fontsize=10.5, color=muted)
+    page.insert_text((472, 499), "1024.00", fontname=font_b, fontsize=11, color=ink)
+    page.draw_line((350, 515), (547, 515), color=navy, width=1.2)
+    page.draw_rect(fitz.Rect(344, 523, 547, 559), color=None, fill=(0.93, 0.95, 1.0))
+    page.insert_text((354, 546), "TOTAL DUE (USD):", fontname=font_b, fontsize=11, color=navy)
+    page.insert_text((466, 546), "13824.00", fontname=font_b, fontsize=13, color=accent)
 
     # 汇款说明
-    page.draw_rect(fitz.Rect(48, 560, 547, 650), color=(0.88, 0.90, 0.94), fill=(0.985, 0.99, 0.995), width=0.8)
-    page.insert_text((64, 584), "WIRE / ACH PAYMENT INSTRUCTIONS", fontname=font_b, fontsize=9.5, color=navy)
-    page.insert_text((64, 606), "Bank: Silicon Valley Commercial Bank  |  Routing: 121140399  |  Account: 3300894122", fontname=font, fontsize=9.5, color=muted)
-    page.insert_text((64, 626), "Please reference Invoice #INV-2026-88412 on all wire transfers.", fontname=font, fontsize=9.5, color=muted)
+    page.draw_rect(fitz.Rect(48, 600, 547, 690), color=(0.88, 0.90, 0.94), fill=(0.985, 0.99, 0.995), width=0.8)
+    page.insert_text((64, 624), "WIRE / ACH PAYMENT INSTRUCTIONS", fontname=font_b, fontsize=9.5, color=navy)
+    page.insert_text((64, 646), "Bank: Silicon Valley Commercial Bank  |  Routing: 121140399  |  Account: 3300894122", fontname=font, fontsize=9.5, color=muted)
+    page.insert_text((64, 666), "Please reference Invoice #INV-2026-88412 on all wire transfers.", fontname=font, fontsize=9.5, color=muted)
 
     page.insert_text((48, 804), "DocPulse AI International Commercial Demo Sample", fontname=font, fontsize=8.5, color=muted)
     doc.save(out_path)

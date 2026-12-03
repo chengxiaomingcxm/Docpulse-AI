@@ -281,7 +281,27 @@ export function DocumentCanvas({
                   }
                 }
 
-                const placeLabelBelow = ymin < 65;
+                // 智能防遮挡标签避让：检测正上方 45 单位内是否存在紧邻的其他字段框（如发票金额区）
+                const hasOverlapAbove = visibleFields.some((other) => {
+                  if (other.key === field.key || !other.bbox) return false;
+                  const [_oymin, oxmin, oymax, oxmax] = other.bbox;
+                  const verticallyCloseAbove = oymax <= ymin + 8 && oymax >= ymin - 48;
+                  const horizontallyOverlap = oxmin < xmax + 180 && oxmax > xmin - 20;
+                  return verticallyCloseAbove && horizontallyOverlap;
+                });
+
+                let labelPosClass = 'left-0 bottom-full mb-1';
+                if (ymin < 65 || hasOverlapAbove) {
+                  if (xmax < 780) {
+                    // 优先放到右侧，完全不挡上下行数字
+                    labelPosClass = 'left-full ml-1.5 top-1/2 -translate-y-1/2';
+                  } else if (xmin > 240) {
+                    // 靠右边界时放到左侧
+                    labelPosClass = 'right-full mr-1.5 top-1/2 -translate-y-1/2';
+                  } else {
+                    labelPosClass = 'left-0 top-full mt-1';
+                  }
+                }
 
                 return (
                   <button
@@ -299,9 +319,7 @@ export function DocumentCanvas({
                   >
                     {(isActive || isHovered) && (
                       <span
-                        className={`pointer-events-none absolute left-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-semibold text-white shadow-sm z-30 ${
-                          placeLabelBelow ? 'top-full mt-1' : 'bottom-full mb-1'
-                        } ${badgeBg}`}
+                        className={`pointer-events-none absolute whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-semibold text-white shadow-sm z-30 ${labelPosClass} ${badgeBg}`}
                       >
                         {displayLabel} · {isEdited ? t('editedBadge') : `${percent}%`}
                       </span>

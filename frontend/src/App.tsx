@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
 import { AnalyticsView } from './components/AnalyticsView';
+import { ApiIntegrationModal } from './components/ApiIntegrationModal';
+import { ByokModal } from './components/ByokModal';
 import { Header } from './components/Header';
 import { IntakeView } from './components/IntakeView';
 import { TemplatesView } from './components/TemplatesView';
 import { WorkbenchView } from './components/WorkbenchView';
 import { useI18n } from './i18n';
 import { api } from './lib/api';
+import { loadByokConfig, saveByokConfig } from './lib/byok';
 import type {
   AnalyticsOverview,
   BatchUploadItem,
   DemoSampleInfo,
   DocumentDetail,
+  DocumentJobStatus,
   DocumentListItem,
   ExportFormat,
   NavTab,
   ReviewAction,
   ReviewFieldPatch,
+  RuntimeByokConfig,
   SelectableProvider,
   SystemStatus,
   Template,
@@ -44,6 +49,10 @@ function App() {
   const [exporting, setExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [byokConfig, setByokConfig] = useState<RuntimeByokConfig | null>(() => loadByokConfig());
+  const [showByokModal, setShowByokModal] = useState(false);
+  const [showApiModal, setShowApiModal] = useState(false);
+  const [asyncJob, setAsyncJob] = useState<DocumentJobStatus | null>(null);
 
   const initialReadyRef = useRef(false);
   const loadSeqRef = useRef(0);
@@ -121,14 +130,46 @@ function App() {
     if (files.length === 1) {
       const file = files[0];
       setBusyMessage(t('busyUploading', { name: file.name }));
+      setAsyncJob({
+        document_id: '',
+        filename: file.name,
+        status: 'processing',
+        stage: 'rendering',
+        progress: 12,
+        template_id: templateId,
+        template_name: '',
+        auto_classified: templateId === 'auto',
+        classification_confidence: null,
+        error_message: null,
+      });
       try {
-        const detail = await api.uploadDocument(file, templateId, provider);
+        const accepted = await api.uploadDocumentAsync(file, templateId, provider);
+        const docId = accepted.document_id;
+        // 轮询后台分步处理进度（最长等待 120s）
+        let finalStatus: DocumentJobStatus | null = null;
+        for (let tick = 0; tick < 240; tick++) {
+          const st = await api.getDocumentStatus(docId);
+          setAsyncJob(st);
+          if (st.status === 'failed') {
+            throw new Error(st.error_message || t('errUploadFailed'));
+          }
+          if (st.status === 'reviewing' || st.status === 'approved' || st.stage === 'completed') {
+            finalStatus = st;
+            break;
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 450));
+        }
+        if (!finalStatus) {
+          throw new Error(t('errUploadFailed'));
+        }
+        const detail = await api.getDocument(docId);
         setActiveDoc(detail);
         void loadWorkspaceData();
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : t('errUploadFailed'));
       } finally {
         setBusyMessage(null);
+        setAsyncJob(null);
       }
       return;
     }
@@ -151,7 +192,13 @@ function App() {
         setBatchQueue((prev) =>
           prev.map((q) =>
             q.id === itemId
-              ? { ...q, status: 'done', documentId: detail.id }
+              ? {
+                  ...q,
+                  status: 'done',
+                  documentId: detail.id,
+                  routedTemplateName: detail.template?.name,
+                  autoClassified: Boolean(detail.auto_classified),
+                }
               : q
           )
         );
@@ -339,6 +386,7 @@ function App() {
     >
       <Header
         status={status}
+        byokConfig={byokConfig}
         wakingUp={wakingUp}
         activeNav={activeNav}
         inWorkbench={Boolean(activeDoc)}
@@ -346,8 +394,37 @@ function App() {
         onSelectNav={setActiveNav}
         onBackHome={() => setActiveDoc(null)}
         onRefresh={() => void loadWorkspaceData()}
+        onOpenByokModal={() => setShowByokModal(true)}
+        onOpenApiModal={() => setShowApiModal(true)}
         refreshing={refreshing}
       />
+
+      {showApiModal && (
+        <ApiIntegrationModal
+          templates={templates}
+          onClose={() => setShowApiModal(false)}
+        />
+      )}
+
+      {showByokModal && (
+        <ByokModal
+          current={byokConfig}
+          onSave={(cfg) => {
+            saveByokConfig(cfg);
+            setByokConfig(cfg);
+            showToast(
+              cfg
+                ? locale === 'zh'
+                  ? `已启用临时 BYOK (${cfg.provider.toUpperCase()})，上传真实文档即生效`
+                  : `Session BYOK active (${cfg.provider.toUpperCase()})`
+                : locale === 'zh'
+                  ? '已清除临时 BYOK 密钥'
+                  : 'Session BYOK key cleared'
+            );
+          }}
+          onClose={() => setShowByokModal(false)}
+        />
+      )}
 
       {wakingUp && (
         <div className="bg-indigo-50 border-b border-indigo-200 px-4 py-2.5 text-xs text-indigo-800 flex flex-wrap items-center justify-between gap-3">
@@ -433,6 +510,7 @@ function App() {
           demoCatalog={demoCatalog}
           documents={documents}
           busyMessage={busyMessage}
+          asyncJob={asyncJob}
           batchQueue={batchQueue}
           exporting={exporting}
           onUploadFiles={handleUploadFiles}

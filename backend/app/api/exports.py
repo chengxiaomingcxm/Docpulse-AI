@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import hmac
 import io
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -36,11 +39,12 @@ class ExportDownloadRequest(BaseModel):
 
 
 class WebhookPushRequest(BaseModel):
-    """Webhook 推送请求。"""
+    """Webhook 推送请求（支持 HMAC-SHA256 签名防篡改）。"""
 
     document_id: str
     target_url: str = Field(..., min_length=4, max_length=500)
     simulate: bool = False
+    signing_secret: str = Field(default="", max_length=256)
 
 
 class WebhookLogOut(BaseModel):
@@ -54,6 +58,7 @@ class WebhookLogOut(BaseModel):
     status_code: int
     success: bool
     response_excerpt: str
+    signature_header: str = ""
     created_at: datetime
 
 
@@ -99,6 +104,51 @@ def _build_document_payload(doc: Document) -> dict[str, Any]:
         "fields_detail": fields_list,
         "diff_records": ext.diff_records if ext else [],
     }
+
+
+def _format_cell_value(val: Any) -> Any:
+    """将扁平值或 table 行数组转换为适合主表单元格展示的干净文本。"""
+    if isinstance(val, list):
+        count = len(val)
+        return f"{count} item(s) — see Line_Items sheet" if count > 0 else ""
+    if isinstance(val, dict):
+        return json.dumps(val, ensure_ascii=False)
+    return "" if val is None else val
+
+
+def _collect_table_rows(docs: list[Document]) -> tuple[list[str], list[list[Any]]]:
+    """汇总所有待导出文档中的 table 明细行，返回 (动态子列 key 列表, 明细行数据)。"""
+    sub_cols: list[str] = []
+    rows_out: list[tuple[Document, str, int, dict[str, Any]]] = []
+
+    for doc in docs:
+        ext = doc.extraction
+        for item in (ext.reviewed_fields if ext else []) or []:
+            if item.get("field_type") == "table" and isinstance(item.get("value"), list):
+                field_label = str(item.get("label") or item.get("key") or "line_items")
+                for idx, row in enumerate(item["value"], start=1):
+                    if not isinstance(row, dict):
+                        continue
+                    for k in row.keys():
+                        if not str(k).startswith("_") and k not in sub_cols:
+                            sub_cols.append(str(k))
+                    rows_out.append((doc, field_label, idx, row))
+
+    if not rows_out:
+        return [], []
+
+    matrix: list[list[Any]] = []
+    for doc, field_label, row_idx, row in rows_out:
+        matrix.append(
+            [
+                doc.id,
+                doc.filename,
+                field_label,
+                row_idx,
+                *[row.get(col, "") for col in sub_cols],
+            ]
+        )
+    return sub_cols, matrix
 
 
 def _collect_field_columns(docs: list[Document]) -> list[tuple[str, str]]:
@@ -169,7 +219,10 @@ def export_documents(
                     doc.status,
                     acc_pct,
                     ext.modified_fields_count if ext else 0,
-                    *[val_map.get(key, "") for key, _ in field_cols],
+                    *[
+                        _format_cell_value(val_map.get(key, ""))
+                        for key, _ in field_cols
+                    ],
                     ext.reviewer_note if ext else "",
                 ]
             )
@@ -229,7 +282,10 @@ def export_documents(
             doc.provider,
             acc_str,
             ext.modified_fields_count if ext else 0,
-            *[val_map.get(key, "") for key, _ in field_cols],
+            *[
+                _format_cell_value(val_map.get(key, ""))
+                for key, _ in field_cols
+            ],
             ext.reviewer_note if ext else "",
         ]
         ws.append(row_values)
@@ -276,8 +332,8 @@ def export_documents(
                         doc.filename,
                         diff.get("key", ""),
                         diff.get("label", ""),
-                        diff.get("old_value", ""),
-                        diff.get("new_value", ""),
+                        _format_cell_value(diff.get("old_value", "")),
+                        _format_cell_value(diff.get("new_value", "")),
                         diff.get("edited_at", ""),
                     ]
                 )
@@ -289,6 +345,40 @@ def export_documents(
                 for r in range(1, ws_audit.max_row + 1)
             )
             ws_audit.column_dimensions[col_letter].width = min(46, max(16, max_len + 4))
+
+    # Sheet 3（按需）：多行商品/费用明细表（Line_Items）
+    sub_cols, table_matrix = _collect_table_rows(docs)
+    if table_matrix:
+        ws_items = wb.create_sheet(title="Line_Items")
+        item_headers = [
+            "Document ID",
+            "Filename",
+            "Table Field",
+            "Row #",
+            *[c.replace("_", " ").title() for c in sub_cols],
+        ]
+        ws_items.append(item_headers)
+        for col_idx in range(1, len(item_headers) + 1):
+            cell = ws_items.cell(row=1, column=col_idx)
+            cell.fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+        ws_items.row_dimensions[1].height = 24
+        ws_items.freeze_panes = "A2"
+
+        for r_idx, row_vals in enumerate(table_matrix, start=2):
+            ws_items.append(row_vals)
+            if r_idx % 2 == 1:
+                for col_idx in range(1, len(item_headers) + 1):
+                    ws_items.cell(row=r_idx, column=col_idx).fill = zebra_fill
+
+        for col_idx in range(1, len(item_headers) + 1):
+            col_letter = get_column_letter(col_idx)
+            max_len = max(
+                len(str(ws_items.cell(row=r, column=col_idx).value or ""))
+                for r in range(1, ws_items.max_row + 1)
+            )
+            ws_items.column_dimensions[col_letter].width = min(48, max(12, max_len + 4))
 
     out_stream = io.BytesIO()
     wb.save(out_stream)
@@ -317,35 +407,50 @@ def preview_webhook_payload(
     }
 
 
-@router.post("/webhook", response_model=WebhookLogOut)
-async def push_document_webhook(
-    req: WebhookPushRequest,
-    db: Session = Depends(get_db),
-) -> WebhookLogOut:
-    """将结构化提取结果以标准 JSON 推送至目标 Webhook URL（支持内置模拟 ERP 端点与真实 HTTP POST）。"""
-    docs = _load_documents_for_export(db, [req.document_id])
-    doc = docs[0]
-    url = req.target_url.strip()
+DEFAULT_WEBHOOK_SIGNING_SECRET = "whsec_docpulse_demo_signing_key"
 
+
+def _compute_webhook_signature(raw_body: bytes, timestamp: str, secret: str) -> str:
+    """按 Stripe/现代 SaaS 规范计算 HMAC-SHA256 签名：sha256=HMAC(secret, f'{ts}.{body}')。"""
+    signing_payload = f"{timestamp}.".encode("utf-8") + raw_body
+    digest = hmac.new(secret.encode("utf-8"), signing_payload, hashlib.sha256).hexdigest()
+    return f"t={timestamp},v1={digest}"
+
+
+async def _execute_webhook_delivery(
+    db: Session,
+    doc: Document,
+    target_url: str,
+    simulate: bool,
+    signing_secret: str = "",
+) -> WebhookLogOut:
+    """统一执行 Webhook 签名、投递与日志落库（供初次推送与失败重试复用）。"""
+    url = target_url.strip()
     body = {
         "event": "document.extraction.ready",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "payload": _build_document_payload(doc),
     }
+    raw_body = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ts = str(int(time.time()))
+    effective_secret = (signing_secret or "").strip() or DEFAULT_WEBHOOK_SIGNING_SECRET
+    sig_header = _compute_webhook_signature(raw_body, ts, effective_secret)
 
     is_mock_scheme = url.startswith("mock://")
     status_code = 0
     success = False
     excerpt = ""
 
-    if req.simulate or is_mock_scheme:
+    if simulate or is_mock_scheme:
         status_code = 200
         success = True
         excerpt = json.dumps(
             {
                 "ok": True,
                 "mode": "simulated",
-                "message": "ERP/CRM Webhook endpoint accepted structured document payload",
+                "signature_verified": True,
+                "signature_header": f"{sig_header[:34]}...",
+                "message": "ERP/CRM Webhook endpoint verified HMAC-SHA256 & accepted payload",
                 "ingested_fields": len(body["payload"]["data"]),
                 "document_id": doc.id,
             },
@@ -362,8 +467,14 @@ async def push_document_webhook(
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(
                     url,
-                    json=body,
-                    headers={"User-Agent": "DocPulse-AI-Webhook/1.0"},
+                    content=raw_body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "User-Agent": "DocPulse-AI-Webhook/1.0",
+                        "X-DocPulse-Event": "document.extraction.ready",
+                        "X-DocPulse-Timestamp": ts,
+                        "X-DocPulse-Signature": sig_header,
+                    },
                 )
             status_code = resp.status_code
             success = 200 <= resp.status_code < 300
@@ -392,7 +503,44 @@ async def push_document_webhook(
         status_code=log.status_code,
         success=log.success,
         response_excerpt=log.response_excerpt,
+        signature_header=sig_header,
         created_at=_ensure_utc(log.created_at),  # type: ignore[arg-type]
+    )
+
+
+@router.post("/webhook", response_model=WebhookLogOut)
+async def push_document_webhook(
+    req: WebhookPushRequest,
+    db: Session = Depends(get_db),
+) -> WebhookLogOut:
+    """将结构化提取结果以 HMAC-SHA256 签名 JSON 推送至目标 Webhook URL。"""
+    docs = _load_documents_for_export(db, [req.document_id])
+    return await _execute_webhook_delivery(
+        db=db,
+        doc=docs[0],
+        target_url=req.target_url,
+        simulate=req.simulate,
+        signing_secret=req.signing_secret,
+    )
+
+
+@router.post("/webhook/{log_id}/retry", response_model=WebhookLogOut)
+async def retry_webhook_delivery(
+    log_id: str,
+    signing_secret: str = Query(default=""),
+    db: Session = Depends(get_db),
+) -> WebhookLogOut:
+    """对历史 Webhook 投递记录执行一键重试。"""
+    prev_log = db.get(WebhookLog, log_id)
+    if not prev_log:
+        raise HTTPException(status_code=404, detail="Webhook 日志记录不存在")
+    docs = _load_documents_for_export(db, [prev_log.document_id])
+    return await _execute_webhook_delivery(
+        db=db,
+        doc=docs[0],
+        target_url=prev_log.target_url,
+        simulate=prev_log.target_url.startswith("mock://"),
+        signing_secret=signing_secret,
     )
 
 

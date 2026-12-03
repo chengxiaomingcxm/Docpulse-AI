@@ -3,17 +3,29 @@
 from __future__ import annotations
 
 import copy
+import json
 import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import PAGES_DIR, UPLOADS_DIR
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.models import Document, Extraction, Template
 from app.schemas import (
     DemoSampleInfo,
@@ -25,6 +37,7 @@ from app.schemas import (
     ReExtractRequest,
     ReviewSubmitRequest,
 )
+from app.services.classifier import classify_document_template
 from app.services.demo_samples import (
     DEMO_CATALOG_BY_LANG,
     ensure_demo_sample_pdf,
@@ -33,12 +46,107 @@ from app.services.demo_samples import (
 from app.services.document_qa import answer_document_question
 from app.services.extractor import LOW_CONFIDENCE_THRESHOLD, extract_document_fields
 from app.services.pdf_parser import load_parsed_document_for_qa, parse_and_render_document
+from app.services.runtime_byok import RuntimeBYOK, extract_runtime_byok
+from app.services.validator import evaluate_validation_rules
 
 
 router = APIRouter(prefix="/api/documents", tags=["文档任务"])
 
 ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
+
+# 内存级异步任务分步进度表（rendering -> classifying -> extracting -> validating -> completed/failed）
+_ASYNC_JOB_PROGRESS: dict[str, dict[str, Any]] = {}
+
+
+def _set_job_progress(doc_id: str, stage: str, progress: int, detail: str = "") -> None:
+    _ASYNC_JOB_PROGRESS[doc_id] = {
+        "stage": stage,
+        "progress": progress,
+        "detail": detail,
+    }
+
+
+def _run_async_extraction_job(
+    doc_id: str,
+    saved_path: Path,
+    content_type: str,
+    original_name: str,
+    req_tpl_id: str,
+    provider: str,
+    runtime_byok: RuntimeBYOK | None,
+) -> None:
+    """后台异步执行文档渲染、自动分类路由、多模态提取与业务校验，实时更新阶段进度。"""
+    db = SessionLocal()
+    try:
+        doc = db.get(Document, doc_id)
+        if not doc:
+            return
+
+        _set_job_progress(doc_id, "rendering", 20, "Rendering high-DPI pages & text layer")
+        parsed = parse_and_render_document(doc_id, saved_path, content_type)
+        doc.page_count = parsed.page_count
+        doc.pages_meta = parsed.pages_meta
+        db.commit()
+
+        is_auto_route = req_tpl_id.lower() == "auto"
+        template = db.get(Template, doc.template_id)
+
+        if is_auto_route:
+            _set_job_progress(doc_id, "classifying", 45, "Auto-classifying document & routing template")
+            all_templates = list(
+                db.scalars(
+                    select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
+                ).all()
+            )
+            if all_templates:
+                cls_res = classify_document_template(
+                    parsed=parsed,
+                    templates=all_templates,
+                    filename=original_name,
+                    provider=provider,
+                    runtime_byok=runtime_byok,
+                )
+                routed_tpl = next((t for t in all_templates if t.id == cls_res.template_id), all_templates[0])
+                template = routed_tpl
+                doc.template_id = routed_tpl.id
+                doc.auto_classified = True
+                doc.classification_confidence = cls_res.confidence
+                doc.classification_reason = cls_res.reason
+                db.commit()
+        else:
+            _set_job_progress(doc_id, "classifying", 45, "Template schema locked")
+
+        assert template is not None
+        _set_job_progress(doc_id, "extracting", 72, "Extracting structured fields & BBox grounding")
+        extraction_res = extract_document_fields(
+            template=template,
+            parsed=parsed,
+            provider=provider,
+            runtime_byok=runtime_byok,
+        )
+
+        _set_job_progress(doc_id, "validating", 92, "Running math cross-checks & business rules")
+        doc.provider = extraction_res.provider
+        doc.model_name = extraction_res.model_name
+        doc.processing_ms = extraction_res.processing_ms
+        doc.prompt_tokens = extraction_res.prompt_tokens
+        doc.completion_tokens = extraction_res.completion_tokens
+        doc.status = "reviewing"
+        doc.error_message = None
+
+        _create_or_update_extraction(db, doc, extraction_res.fields)
+        db.commit()
+        _set_job_progress(doc_id, "completed", 100, "Ready for review")
+    except Exception as exc:
+        doc = db.get(Document, doc_id)
+        if doc:
+            doc.status = "failed"
+            doc.error_message = str(exc)
+            db.commit()
+        _set_job_progress(doc_id, "failed", 100, str(exc))
+    finally:
+        db.close()
 
 
 def _create_or_update_extraction(
@@ -87,7 +195,7 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 
 def _load_document_detail(db: Session, document_id: str) -> Document:
-    """预加载关联对象返回完整文档详情。"""
+    """预加载关联对象返回完整文档详情，并实时挂载确定性业务校验结果。"""
     stmt = (
         select(Document)
         .options(joinedload(Document.template), joinedload(Document.extraction))
@@ -99,7 +207,44 @@ def _load_document_detail(db: Session, document_id: str) -> Document:
     doc.created_at = _ensure_utc(doc.created_at)  # type: ignore[assignment]
     doc.updated_at = _ensure_utc(doc.updated_at)  # type: ignore[assignment]
     doc.reviewed_at = _ensure_utc(doc.reviewed_at)
+
+    # 动态挂载实时业务校验结果（供 DocumentDetailOut.validation_results 序列化）
+    rules = doc.template.validation_rules if doc.template else []
+    active_fields = (
+        (doc.extraction.reviewed_fields or doc.extraction.ai_fields)
+        if doc.extraction
+        else []
+    )
+    doc.validation_results = evaluate_validation_rules(rules, active_fields)  # type: ignore[attr-defined]
     return doc
+
+
+def _normalize_comparable_value(val: Any) -> Any:
+    """规范化字段值以便精准判断人工是否修改（对 table 字段剥离 _page/_bbox 等内部元数据）。"""
+    if isinstance(val, list):
+        cleaned = []
+        for row in val:
+            if isinstance(row, dict):
+                cleaned.append(
+                    {
+                        str(k): str(v).strip()
+                        for k, v in sorted(row.items())
+                        if not str(k).startswith("_")
+                    }
+                )
+            else:
+                cleaned.append(str(row).strip())
+        return cleaned
+    if val is None:
+        return ""
+    return str(val).strip()
+
+
+def _summarize_diff_value(val: Any) -> Any:
+    """为 Diff 记录生成人类可读值（table 字段输出行数摘要）。"""
+    if isinstance(val, list):
+        return f"{len(val)} line item(s)"
+    return val
 
 
 @router.get("/demo-catalog", response_model=list[DemoSampleInfo])
@@ -159,6 +304,9 @@ def list_documents(
                 model_name=doc.model_name,
                 processing_ms=doc.processing_ms,
                 is_demo_sample=doc.is_demo_sample,
+                auto_classified=bool(doc.auto_classified),
+                classification_confidence=doc.classification_confidence,
+                classification_reason=doc.classification_reason,
                 low_confidence_count=ext.low_confidence_count if ext else 0,
                 modified_fields_count=ext.modified_fields_count if ext else 0,
                 accuracy_score=ext.accuracy_score if ext else None,
@@ -172,14 +320,31 @@ def list_documents(
 @router.post("/upload", response_model=DocumentDetailOut, status_code=status.HTTP_201_CREATED)
 async def upload_and_extract_document(
     file: UploadFile = File(...),
-    template_id: str = Form("tpl_invoice_cn"),
+    template_id: str = Form("auto"),
     provider: str = Form("auto"),
     db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
 ) -> Document:
-    """上传 PDF 或图片文件，完成高清逐页渲染与 AI 结构化坐标提取。"""
-    template = db.get(Template, template_id)
-    if not template:
-        raise HTTPException(status_code=404, detail=f"提取模板不存在: {template_id}")
+    """上传 PDF 或图片文件，支持 Auto-Classify 自动路由模板、高清逐页渲染与 AI 结构化坐标提取。"""
+    req_tpl_id = (template_id or "auto").strip()
+    is_auto_route = req_tpl_id.lower() == "auto"
+
+    template: Template | None = None
+    all_templates: list[Template] = []
+    if is_auto_route:
+        all_templates = list(
+            db.scalars(
+                select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
+            ).all()
+        )
+        if not all_templates:
+            raise HTTPException(status_code=404, detail="当前没有任何可用提取模板")
+        # 暂挂默认模板以满足外键约束，分类完成后立即替换为路由命中的模板
+        template = all_templates[0]
+    else:
+        template = db.get(Template, req_tpl_id)
+        if not template:
+            raise HTTPException(status_code=404, detail=f"提取模板不存在: {req_tpl_id}")
 
     original_name = Path(file.filename or "document.pdf").name
     ext = Path(original_name).suffix.lower()
@@ -222,10 +387,27 @@ async def upload_and_extract_document(
         doc.page_count = parsed.page_count
         doc.pages_meta = parsed.pages_meta
 
+        # 若选择 Auto-Classify，自动识别单据类型并路由到最匹配模板
+        if is_auto_route:
+            cls_res = classify_document_template(
+                parsed=parsed,
+                templates=all_templates,
+                filename=original_name,
+                provider=provider,
+                runtime_byok=runtime_byok,
+            )
+            routed_tpl = next((t for t in all_templates if t.id == cls_res.template_id), template)
+            template = routed_tpl
+            doc.template_id = routed_tpl.id
+            doc.auto_classified = True
+            doc.classification_confidence = cls_res.confidence
+            doc.classification_reason = cls_res.reason
+
         extraction_res = extract_document_fields(
             template=template,
             parsed=parsed,
             provider=provider,
+            runtime_byok=runtime_byok,
         )
         doc.provider = extraction_res.provider
         doc.model_name = extraction_res.model_name
@@ -246,12 +428,132 @@ async def upload_and_extract_document(
     return _load_document_detail(db, doc.id)
 
 
+@router.post("/upload-async", status_code=status.HTTP_202_ACCEPTED)
+async def upload_document_async(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    template_id: str = Form("auto"),
+    provider: str = Form("auto"),
+    db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
+) -> dict[str, Any]:
+    """异步上传文档：立即返回任务 ID，后台分步执行渲染、自动分类、提取与校验。"""
+    req_tpl_id = (template_id or "auto").strip()
+    is_auto_route = req_tpl_id.lower() == "auto"
+
+    if is_auto_route:
+        default_tpl = db.scalar(
+            select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
+        )
+        if not default_tpl:
+            raise HTTPException(status_code=404, detail="当前没有任何可用提取模板")
+        template = default_tpl
+    else:
+        template = db.get(Template, req_tpl_id)
+        if not template:
+            raise HTTPException(status_code=404, detail=f"提取模板不存在: {req_tpl_id}")
+
+    original_name = Path(file.filename or "document.pdf").name
+    ext = Path(original_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的文件格式 ({ext})，目前支持 PDF / PNG / JPG / WEBP",
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="上传文件不能为空")
+    if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(status_code=400, detail="单文件大小不能超过 20MB")
+
+    doc_id = f"doc_{uuid.uuid4().hex[:10]}"
+    saved_path = UPLOADS_DIR / f"{doc_id}{ext}"
+    saved_path.write_bytes(raw_bytes)
+    content_type = file.content_type or ("application/pdf" if ext == ".pdf" else "image/png")
+
+    doc = Document(
+        id=doc_id,
+        template_id=template.id,
+        filename=original_name,
+        content_type=content_type,
+        file_path=str(saved_path),
+        file_size=len(raw_bytes),
+        status="processing",
+        provider=provider,
+        is_demo_sample=False,
+    )
+    db.add(doc)
+    db.commit()
+
+    _set_job_progress(doc_id, "rendering", 10, "Queued for processing")
+    background_tasks.add_task(
+        _run_async_extraction_job,
+        doc_id,
+        saved_path,
+        content_type,
+        original_name,
+        req_tpl_id,
+        provider,
+        runtime_byok,
+    )
+
+    return {
+        "document_id": doc_id,
+        "filename": original_name,
+        "status": "processing",
+        "stage": "rendering",
+        "progress": 10,
+    }
+
+
+@router.get("/{document_id}/status")
+def get_document_job_status(
+    document_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """查询异步解析任务的分步实时进度（前端轮询用）。"""
+    stmt = (
+        select(Document)
+        .options(joinedload(Document.template))
+        .where(Document.id == document_id)
+    )
+    doc = db.scalar(stmt)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档记录不存在")
+
+    mem = _ASYNC_JOB_PROGRESS.get(document_id)
+    if doc.status == "failed":
+        stage, progress = "failed", 100
+    elif doc.status in ("reviewing", "approved", "rejected"):
+        stage, progress = "completed", 100
+    elif mem:
+        stage = mem["stage"]
+        progress = mem["progress"]
+    else:
+        stage, progress = "extracting", 60
+
+    return {
+        "document_id": doc.id,
+        "filename": doc.filename,
+        "status": doc.status,
+        "stage": stage,
+        "progress": progress,
+        "template_id": doc.template_id,
+        "template_name": doc.template.name if doc.template else doc.template_id,
+        "auto_classified": bool(doc.auto_classified),
+        "classification_confidence": doc.classification_confidence,
+        "error_message": doc.error_message,
+    }
+
+
 @router.post("/demo/{sample_key}", response_model=DocumentDetailOut, status_code=status.HTTP_201_CREATED)
 def load_demo_sample_document(
     sample_key: str,
     provider: str = Query(default="demo", pattern="^(auto|openai|gemini|claude|custom|deepseek|demo)$"),
     lang: str = Query(default="zh", pattern="^(zh|en)$"),
     db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
 ) -> Document:
     """一键加载并提取内置商业样本（支持 invoice / contract / resume 与 zh / en 双语）。"""
     catalog = get_demo_catalog(lang)
@@ -296,6 +598,7 @@ def load_demo_sample_document(
             provider=provider,
             demo_sample_key=sample_key,
             lang=lang,
+            runtime_byok=runtime_byok,
         )
         doc.provider = extraction_res.provider
         doc.model_name = extraction_res.model_name
@@ -321,6 +624,7 @@ def re_extract_document(
     document_id: str,
     payload: ReExtractRequest,
     db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
 ) -> Document:
     """对已有文档切换 AI 引擎或模板重新提取。"""
     doc = _load_document_detail(db, document_id)
@@ -360,6 +664,7 @@ def re_extract_document(
             provider=payload.provider,
             demo_sample_key=sample_key,
             lang=sample_lang,
+            runtime_byok=runtime_byok,
         )
         doc.provider = extraction_res.provider
         doc.model_name = extraction_res.model_name
@@ -426,7 +731,7 @@ def submit_document_review(
         if ai_val is None:
             ai_val = ""
 
-        is_modified = str(new_val).strip() != str(ai_val).strip()
+        is_modified = _normalize_comparable_value(new_val) != _normalize_comparable_value(ai_val)
         is_reviewed = (
             True
             if payload.action == "approve"
@@ -444,18 +749,20 @@ def submit_document_review(
 
         if is_modified:
             prev_diff = prev_diff_by_key.get(key)
+            summary_old = _summarize_diff_value(ai_val)
+            summary_new = _summarize_diff_value(new_val)
             # 仅当值真正发生变化时更新 edited_at，保留先前未变动的修改时间
             edited_at = (
                 prev_diff["edited_at"]
-                if prev_diff and str(prev_diff.get("new_value", "")) == str(new_val)
+                if prev_diff and str(prev_diff.get("new_value", "")) == str(summary_new)
                 else now_iso
             )
             next_diff_records.append(
                 {
                     "key": key,
                     "label": ai_item.get("label", key),
-                    "old_value": ai_val,
-                    "new_value": new_val,
+                    "old_value": summary_old,
+                    "new_value": summary_new,
                     "edited_at": edited_at,
                 }
             )
@@ -516,6 +823,7 @@ def ask_document_ai(
     document_id: str,
     payload: DocumentAskRequest,
     db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
 ) -> DocumentAskResponse:
     """对单份文档执行带视觉 BBox 溯源的 AI 问答（Grounded Document Q&A）。"""
     doc = _load_document_detail(db, document_id)
@@ -537,6 +845,7 @@ def ask_document_ai(
             history=[m.model_dump() for m in payload.history],
             provider=payload.provider,
             lang=payload.lang,
+            runtime_byok=runtime_byok,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Ask AI failed: {exc}") from exc

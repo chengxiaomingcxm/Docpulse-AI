@@ -18,16 +18,22 @@ import {
   Lock,
   MapPin,
   MessageSquareText,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldAlert,
+  ShieldCheck,
   SkipForward,
   Sparkles,
+  Table2,
+  Trash2,
   Unlock,
   Webhook,
   XCircle,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { evaluateValidationRules } from '../lib/validator';
 import type {
   DocumentDetail,
   ExportFormat,
@@ -37,6 +43,7 @@ import type {
   ReviewFieldPatch,
   SelectableProvider,
   SystemStatus,
+  TableColumnDef,
 } from '../types';
 import { DocumentAskPanel } from './DocumentAskPanel';
 import { DocumentCanvas } from './DocumentCanvas';
@@ -63,7 +70,28 @@ const LOW_CONF_THRESHOLD = 0.8;
 
 function toStr(val: unknown): string {
   if (val === null || val === undefined) return '';
+  if (Array.isArray(val)) return `${val.length} line item(s)`;
   return String(val);
+}
+
+function normalizeComparable(val: unknown): string {
+  if (Array.isArray(val)) {
+    const cleaned = val.map((row) => {
+      if (row && typeof row === 'object') {
+        const out: Record<string, string> = {};
+        for (const k of Object.keys(row as Record<string, unknown>).sort()) {
+          if (!k.startsWith('_')) {
+            out[k] = String((row as Record<string, unknown>)[k] ?? '').trim();
+          }
+        }
+        return out;
+      }
+      return String(row ?? '').trim();
+    });
+    return JSON.stringify(cleaned);
+  }
+  if (val === null || val === undefined) return '';
+  return String(val).trim();
 }
 
 export function WorkbenchView({
@@ -141,17 +169,36 @@ export function WorkbenchView({
     setActiveCitation(null);
   }, [document.id]);
 
-  // 实时计算字段 modified 标记（始终以不可变 ai_fields 为基准）
+  // 实时计算字段 modified 标记（始终以不可变 ai_fields 为基准，兼容 table 字段）
   const liveFields = useMemo(() => {
     return fields.map((f) => {
-      const aiVal = toStr(aiFieldsMap[f.key]?.value).trim();
-      const curVal = toStr(f.value).trim();
+      const aiNorm = normalizeComparable(aiFieldsMap[f.key]?.value);
+      const curNorm = normalizeComparable(f.value);
       return {
         ...f,
-        modified: curVal !== aiVal,
+        modified: curNorm !== aiNorm,
       };
     });
   }, [fields, aiFieldsMap]);
+
+  // 实时运行确定性业务规则与财务勾稽校验（修改金额/明细行瞬间响应）
+  const liveValidations = useMemo(
+    () => evaluateValidationRules(document.template?.validation_rules, liveFields),
+    [document.template?.validation_rules, liveFields]
+  );
+
+  const failedValidations = useMemo(
+    () => liveValidations.filter((v) => !v.passed),
+    [liveValidations]
+  );
+
+  const validationErrorKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const v of failedValidations) {
+      for (const k of v.involved_keys) set.add(k);
+    }
+    return set;
+  }, [failedValidations]);
 
   const liveDiffs = useMemo(() => {
     return liveFields
@@ -242,11 +289,32 @@ export function WorkbenchView({
     setFields((prev) =>
       prev.map((item) => {
         if (item.key !== fieldKey) return item;
-        const aiVal = toStr(aiFieldsMap[fieldKey]?.value).trim();
-        const isMod = nextValue.trim() !== aiVal;
+        const isMod =
+          normalizeComparable(nextValue) !== normalizeComparable(aiFieldsMap[fieldKey]?.value);
         return {
           ...item,
           value: nextValue,
+          modified: isMod,
+          reviewed: isMod ? true : item.reviewed,
+        };
+      })
+    );
+  };
+
+  const handleTableRowsChange = (
+    fieldKey: string,
+    nextRows: Record<string, unknown>[]
+  ) => {
+    if (isLocked) return;
+    setDirty(true);
+    setFields((prev) =>
+      prev.map((item) => {
+        if (item.key !== fieldKey) return item;
+        const isMod =
+          normalizeComparable(nextRows) !== normalizeComparable(aiFieldsMap[fieldKey]?.value);
+        return {
+          ...item,
+          value: nextRows,
           modified: isMod,
           reviewed: isMod ? true : item.reviewed,
         };
@@ -339,9 +407,16 @@ export function WorkbenchView({
   }, [liveFields, onlyLowConf]);
 
   const schemaMap = useMemo(() => {
-    const map: Record<string, { required?: boolean; description?: string }> = {};
+    const map: Record<
+      string,
+      { required?: boolean; description?: string; columns?: TableColumnDef[] }
+    > = {};
     for (const item of document.template?.fields_schema ?? []) {
-      map[item.key] = { required: item.required, description: item.description };
+      map[item.key] = {
+        required: item.required,
+        description: item.description,
+        columns: item.columns,
+      };
     }
     return map;
   }, [document.template]);
@@ -379,6 +454,17 @@ export function WorkbenchView({
               <span className="hidden sm:inline-flex text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
                 {templateDisplayName}
               </span>
+              {document.auto_classified && (
+                <span
+                  title={document.classification_reason ?? ''}
+                  className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0"
+                >
+                  <Sparkles className="w-2.5 h-2.5" />
+                  {locale === 'zh'
+                    ? `自动路由 ${Math.round((document.classification_confidence ?? 0.9) * 100)}%`
+                    : `Auto-Routed ${Math.round((document.classification_confidence ?? 0.9) * 100)}%`}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5">
               <span>
@@ -701,25 +787,112 @@ export function WorkbenchView({
             />
           ) : rightTab === 'fields' ? (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              {/* 实时确定性业务规则与财务勾稽校验面板 */}
+              {liveValidations.length > 0 && (
+                <div
+                  className={`rounded-xl border p-2.5 text-xs space-y-1.5 ${
+                    failedValidations.length > 0
+                      ? 'bg-rose-50/80 border-rose-200 text-rose-900'
+                      : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      {failedValidations.length > 0 ? (
+                        <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      ) : (
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                      <span>
+                        {failedValidations.length > 0
+                          ? locale === 'zh'
+                            ? `业务规则与财务勾稽告警 (${failedValidations.length}/${liveValidations.length} 异常)`
+                            : `Business Validation Alert (${failedValidations.length}/${liveValidations.length} failed)`
+                          : locale === 'zh'
+                            ? `业务规则与财务勾稽全部通过 (${liveValidations.length}/${liveValidations.length})`
+                            : `All Business & Math Checks Passed (${liveValidations.length}/${liveValidations.length})`}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    {liveValidations.map((vr) => (
+                      <div
+                        key={vr.rule_id}
+                        className={`rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] ${
+                          vr.passed
+                            ? 'bg-white/75 text-emerald-800 border border-emerald-200/70'
+                            : 'bg-white text-rose-800 border border-rose-200 shadow-2xs'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              vr.passed ? 'bg-emerald-500' : 'bg-rose-500 animate-pulse'
+                            }`}
+                          />
+                          <span className="font-medium break-words">
+                            {locale === 'zh' ? vr.message_zh : vr.message_en}
+                          </span>
+                        </div>
+                        {!vr.passed && vr.involved_keys.length > 0 && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {vr.involved_keys.map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => handleSelectField(k, 'form', true)}
+                                className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-semibold transition cursor-pointer"
+                              >
+                                {localizeFieldLabel(k, k)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {displayedFields.map((field) => {
                 const isActive = field.key === activeFieldKey;
                 const isEdited = field.modified;
                 const isReviewed = field.reviewed;
                 const isLowConf = field.confidence < LOW_CONF_THRESHOLD;
+                const hasValidationErr = validationErrorKeys.has(field.key);
                 const confPercent = Math.round(field.confidence * 100);
                 const meta = schemaMap[field.key];
                 const displayLabel = localizeFieldLabel(field.key, field.label);
                 const displayDesc = localizeFieldDesc(field.key, meta?.description);
+                const isTableField = field.field_type === 'table';
+                const tableRows: Record<string, unknown>[] = Array.isArray(field.value)
+                  ? field.value
+                  : [];
+                const tableCols: TableColumnDef[] =
+                  meta?.columns && meta.columns.length > 0
+                    ? meta.columns
+                    : [
+                        { key: 'description', label: locale === 'zh' ? '项目名称' : 'Description', type: 'text' },
+                        { key: 'qty', label: locale === 'zh' ? '数量' : 'Qty', type: 'number' },
+                        { key: 'unit_price', label: locale === 'zh' ? '单价' : 'Unit Price', type: 'currency' },
+                        { key: 'amount', label: locale === 'zh' ? '金额' : 'Amount', type: 'currency' },
+                      ];
                 const strValue = toStr(field.value);
                 const aiOrigValue = toStr(aiFieldsMap[field.key]?.value);
                 const isLongText =
-                  strValue.length > 36 ||
-                  field.key.includes('clause') ||
-                  field.key.includes('terms') ||
-                  field.key.includes('skills');
+                  !isTableField &&
+                  (strValue.length > 36 ||
+                    field.key.includes('clause') ||
+                    field.key.includes('terms') ||
+                    field.key.includes('skills'));
 
                 let cardStyle = 'bg-white border-slate-200 hover:border-slate-300';
-                if (isEdited) {
+                if (hasValidationErr) {
+                  cardStyle = isActive
+                    ? 'bg-rose-50/70 border-rose-400 ring-2 ring-rose-500/20 shadow-xs'
+                    : 'bg-rose-50/40 border-rose-300 hover:border-rose-400';
+                } else if (isEdited) {
                   cardStyle = isActive
                     ? 'bg-violet-50/50 border-violet-400 ring-2 ring-violet-500/20 shadow-xs'
                     : 'bg-violet-50/30 border-violet-200 hover:border-violet-300';
@@ -827,8 +1000,155 @@ export function WorkbenchView({
                       </div>
                     </div>
 
-                    {/* 输入框 */}
-                    {isLongText ? (
+                    {/* 输入框 / 多行明细表（Line Items） */}
+                    {isTableField ? (
+                      <div
+                        className="space-y-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table className="w-full text-left border-collapse text-[11px]">
+                            <thead>
+                              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                                <th className="py-1.5 px-2 w-7 text-center">#</th>
+                                {tableCols.map((col) => (
+                                  <th key={col.key} className="py-1.5 px-2 whitespace-nowrap">
+                                    {locale === 'en'
+                                      ? col.key === 'description'
+                                        ? 'Description'
+                                        : col.key === 'qty'
+                                          ? 'Qty'
+                                          : col.key === 'unit_price'
+                                            ? 'Unit Price'
+                                            : col.key === 'amount'
+                                              ? 'Amount'
+                                              : col.label
+                                      : col.label}
+                                  </th>
+                                ))}
+                                {!isLocked && <th className="py-1.5 px-1.5 w-7" />}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {tableRows.map((row, rowIdx) => {
+                                const rowBbox = Array.isArray(row._bbox)
+                                  ? (row._bbox as [number, number, number, number])
+                                  : null;
+                                const rowPage =
+                                  typeof row._page === 'number' ? row._page : field.page;
+                                return (
+                                  <tr
+                                    key={`${field.key}_row_${rowIdx}`}
+                                    onClick={() => {
+                                      if (rowBbox) {
+                                        handleFocusCitation({
+                                          index: rowIdx + 1,
+                                          page: rowPage,
+                                          quote: String(row[tableCols[0]?.key] ?? ''),
+                                          bbox: rowBbox,
+                                          label: `${displayLabel} #${rowIdx + 1}`,
+                                        });
+                                      } else {
+                                        handleSelectField(field.key, 'form');
+                                      }
+                                    }}
+                                    className="hover:bg-indigo-50/40 transition cursor-pointer"
+                                  >
+                                    <td className="py-1 px-1.5 text-center text-slate-400 font-mono">
+                                      <span
+                                        title={
+                                          rowBbox
+                                            ? locale === 'zh'
+                                              ? '点击定位此行原文'
+                                              : 'Click to highlight row on document'
+                                            : ''
+                                        }
+                                        className={rowBbox ? 'text-indigo-600 font-semibold' : ''}
+                                      >
+                                        {rowIdx + 1}
+                                      </span>
+                                    </td>
+                                    {tableCols.map((col) => (
+                                      <td key={col.key} className="py-1 px-1">
+                                        <input
+                                          type="text"
+                                          disabled={isLocked}
+                                          value={String(row[col.key] ?? '')}
+                                          onChange={(e) => {
+                                            const next = tableRows.map((r, idx) =>
+                                              idx === rowIdx
+                                                ? { ...r, [col.key]: e.target.value }
+                                                : r
+                                            );
+                                            handleTableRowsChange(field.key, next);
+                                          }}
+                                          className={`w-full h-7 px-1.5 rounded border border-transparent hover:border-slate-200 focus:border-indigo-400 focus:bg-white bg-transparent text-[11px] text-slate-800 focus:outline-none disabled:text-slate-500 ${
+                                            col.type === 'number' || col.type === 'currency'
+                                              ? 'text-right font-mono min-w-14'
+                                              : 'min-w-28'
+                                          }`}
+                                        />
+                                      </td>
+                                    ))}
+                                    {!isLocked && (
+                                      <td className="py-1 px-1 text-center">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const next = tableRows.filter((_, idx) => idx !== rowIdx);
+                                            handleTableRowsChange(field.key, next);
+                                          }}
+                                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                          title={locale === 'zh' ? '删除此行' : 'Delete row'}
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 text-slate-500">
+                            <Table2 className="w-3.5 h-3.5 text-indigo-500" />
+                            <span>
+                              {locale === 'zh'
+                                ? `共 ${tableRows.length} 行（点击任意行高亮左侧原文）`
+                                : `${tableRows.length} row(s) — click any row to highlight source`}
+                            </span>
+                          </div>
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const blankRow: Record<string, unknown> = {
+                                  _page: field.page,
+                                  _bbox: null,
+                                };
+                                for (const col of tableCols) {
+                                  blankRow[col.key] =
+                                    col.type === 'number'
+                                      ? '1'
+                                      : col.type === 'currency'
+                                        ? '0.00'
+                                        : '';
+                                }
+                                handleTableRowsChange(field.key, [...tableRows, blankRow]);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              {locale === 'zh' ? '新增明细行' : 'Add Row'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : isLongText ? (
                       <textarea
                         ref={(el) => {
                           inputRefs.current[field.key] = el;

@@ -14,6 +14,7 @@ from typing import Any
 from app.config import settings
 from app.models import Template
 from app.services.pdf_parser import ParsedDocument, locate_text_in_pdf
+from app.services.runtime_byok import RuntimeBYOK
 
 
 @dataclass
@@ -31,8 +32,12 @@ class ExtractionResult:
 LOW_CONFIDENCE_THRESHOLD = 0.80
 
 
-def resolve_provider(requested: str, parsed: ParsedDocument) -> str:
-    """根据用户请求与当前 Key 配置自动选择最合适的提取引擎。"""
+def resolve_provider(
+    requested: str,
+    parsed: ParsedDocument,
+    runtime_byok: RuntimeBYOK | None = None,
+) -> str:
+    """根据用户请求、前端临时 BYOK 与服务端 Key 配置自动选择最合适的提取引擎。"""
     req = (requested or "auto").strip().lower()
     # 向下兼容旧版 deepseek 参数，自动映射到 custom OpenAI-Compatible 引擎
     if req == "deepseek":
@@ -40,7 +45,10 @@ def resolve_provider(requested: str, parsed: ParsedDocument) -> str:
     if req in ("openai", "gemini", "claude", "custom", "demo"):
         return req
 
-    # auto 模式：优先主流多模态视觉引擎（OpenAI -> Gemini -> Claude），其次私有化/兼容引擎，最后走 Demo
+    # auto 模式优先级：前端临时 BYOK -> 服务端多模态引擎 -> 服务端自定义引擎 -> Demo
+    if runtime_byok and runtime_byok.is_active:
+        if runtime_byok.provider != "custom" or parsed.has_text_layer:
+            return runtime_byok.provider
     if settings.openai_configured:
         return "openai"
     if settings.gemini_configured:
@@ -58,19 +66,20 @@ def extract_document_fields(
     provider: str = "auto",
     demo_sample_key: str | None = None,
     lang: str = "zh",
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> ExtractionResult:
     """统一文档字段提取入口。"""
-    chosen = resolve_provider(provider, parsed)
+    chosen = resolve_provider(provider, parsed, runtime_byok=runtime_byok)
     started = time.perf_counter()
 
     if chosen == "openai":
-        result = _extract_with_openai(template, parsed)
+        result = _extract_with_openai(template, parsed, runtime_byok=runtime_byok)
     elif chosen == "gemini":
-        result = _extract_with_gemini(template, parsed)
+        result = _extract_with_gemini(template, parsed, runtime_byok=runtime_byok)
     elif chosen == "claude":
-        result = _extract_with_claude(template, parsed)
+        result = _extract_with_claude(template, parsed, runtime_byok=runtime_byok)
     elif chosen == "custom":
-        result = _extract_with_custom(template, parsed)
+        result = _extract_with_custom(template, parsed, runtime_byok=runtime_byok)
     else:
         result = _extract_with_demo(
             template, parsed, demo_sample_key=demo_sample_key, lang=lang
@@ -90,14 +99,26 @@ def _encode_image_base64(image_path: str | Path) -> tuple[str, str]:
 
 
 def _build_schema_instructions(template: Template) -> str:
-    """将模板的 fields_schema 转化为清晰的提示词清单。"""
+    """将模板的 fields_schema 转化为清晰的提示词清单（支持扁平字段与多行 table 明细表）。"""
     lines = []
     for item in template.fields_schema:
         req_tag = "必填" if item.get("required") else "选填"
-        lines.append(
-            f"- key: `{item['key']}` | 名称: {item['label']} | 类型: {item.get('field_type', 'text')} "
-            f"| {req_tag} | 说明: {item.get('description', '')} | 示例: {item.get('example', '')}"
-        )
+        ftype = item.get("field_type", "text")
+        if ftype == "table":
+            cols = item.get("columns") or []
+            col_desc = ", ".join(
+                f"{c.get('key')}({c.get('label', c.get('key'))})" for c in cols
+            )
+            lines.append(
+                f"- key: `{item['key']}` | 名称: {item['label']} | 类型: table (JSON 对象数组) "
+                f"| {req_tag} | 列定义: [{col_desc}] | 说明: {item.get('description', '')} "
+                f"| 注意: value 必须为对象数组，每行可附带 `_quote` 字段用于原文行级坐标定位"
+            )
+        else:
+            lines.append(
+                f"- key: `{item['key']}` | 名称: {item['label']} | 类型: {ftype} "
+                f"| {req_tag} | 说明: {item.get('description', '')} | 示例: {item.get('example', '')}"
+            )
     return "\n".join(lines)
 
 
@@ -166,7 +187,100 @@ def _normalize_fields_output(
     normalized: list[dict[str, Any]] = []
     for schema_field in template.fields_schema:
         key = schema_field["key"]
+        ftype = schema_field.get("field_type", "text")
         raw = by_key.get(key, {})
+
+        try:
+            page = int(raw.get("page", 1) or 1)
+        except (TypeError, ValueError):
+            page = 1
+        page = max(1, min(parsed.page_count, page))
+
+        bbox = _sanitize_bbox(raw.get("bbox"))
+        quote = str(raw.get("quote", "") or "").strip()
+
+        if ftype == "table":
+            raw_rows = raw.get("value", [])
+            if isinstance(raw_rows, str):
+                try:
+                    raw_rows = json.loads(raw_rows)
+                except Exception:
+                    raw_rows = []
+            if not isinstance(raw_rows, list):
+                raw_rows = []
+
+            col_defs = schema_field.get("columns") or []
+            col_keys = [str(c.get("key")) for c in col_defs if isinstance(c, dict) and c.get("key")]
+
+            clean_rows: list[dict[str, Any]] = []
+            row_bboxes: list[list[float]] = []
+            for row in raw_rows:
+                if not isinstance(row, dict):
+                    continue
+                clean_row: dict[str, Any] = {}
+                keys_to_copy = col_keys if col_keys else [k for k in row.keys() if not str(k).startswith("_")]
+                for ck in keys_to_copy:
+                    v = row.get(ck, "")
+                    clean_row[ck] = "" if v is None else str(v)
+
+                row_page = page
+                try:
+                    if row.get("_page"):
+                        row_page = max(1, min(parsed.page_count, int(row["_page"])))
+                except (TypeError, ValueError):
+                    pass
+                row_bbox = _sanitize_bbox(row.get("_bbox"))
+                row_quote = str(row.get("_quote") or "").strip()
+
+                if refine_bbox_from_pdf and parsed.has_text_layer:
+                    candidates = [row_quote]
+                    for ck in keys_to_copy[:2]:
+                        if clean_row.get(ck):
+                            candidates.append(str(clean_row[ck]))
+                    located_row = locate_text_in_pdf(
+                        parsed,
+                        candidates=[c for c in candidates if c],
+                        preferred_page=row_page,
+                    )
+                    if located_row is not None:
+                        row_page, row_bbox = located_row
+
+                clean_row["_page"] = row_page
+                clean_row["_bbox"] = row_bbox
+                if row_bbox:
+                    row_bboxes.append(row_bbox)
+                clean_rows.append(clean_row)
+
+            # 整张表的默认高亮框取全部行 bbox 的外接并集
+            if row_bboxes:
+                bbox = [
+                    round(min(b[0] for b in row_bboxes), 1),
+                    round(min(b[1] for b in row_bboxes), 1),
+                    round(max(b[2] for b in row_bboxes), 1),
+                    round(max(b[3] for b in row_bboxes), 1),
+                ]
+                page = int(clean_rows[0].get("_page", page))
+
+            try:
+                confidence = float(raw.get("confidence", 0.92 if clean_rows else 0.65))
+            except (TypeError, ValueError):
+                confidence = 0.85
+            confidence = round(max(0.0, min(1.0, confidence)), 2)
+
+            normalized.append(
+                {
+                    "key": key,
+                    "label": schema_field["label"],
+                    "field_type": "table",
+                    "value": clean_rows,
+                    "confidence": confidence,
+                    "page": page,
+                    "bbox": bbox,
+                    "reviewed": False,
+                    "modified": False,
+                }
+            )
+            continue
 
         value = raw.get("value", "")
         if value is None:
@@ -179,15 +293,6 @@ def _normalize_fields_output(
         except (TypeError, ValueError):
             confidence = 0.75
         confidence = round(max(0.0, min(1.0, confidence)), 2)
-
-        try:
-            page = int(raw.get("page", 1) or 1)
-        except (TypeError, ValueError):
-            page = 1
-        page = max(1, min(parsed.page_count, page))
-
-        bbox = _sanitize_bbox(raw.get("bbox"))
-        quote = str(raw.get("quote", "") or "").strip()
 
         # 电子版 PDF 精确回溯原文坐标
         if refine_bbox_from_pdf and parsed.has_text_layer and (quote or str(value).strip()):
@@ -203,7 +308,7 @@ def _normalize_fields_output(
             {
                 "key": key,
                 "label": schema_field["label"],
-                "field_type": schema_field.get("field_type", "text"),
+                "field_type": ftype,
                 "value": value,
                 "confidence": confidence,
                 "page": page,
@@ -215,18 +320,28 @@ def _normalize_fields_output(
     return normalized
 
 
-def _extract_with_gemini(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+def _extract_with_gemini(
+    template: Template,
+    parsed: ParsedDocument,
+    runtime_byok: RuntimeBYOK | None = None,
+) -> ExtractionResult:
     """使用 Google Gemini 多模态视觉模型提取结构化字段与 2D 边界框坐标。"""
-    if not settings.gemini_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("gemini")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.gemini_api_key.strip()
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.gemini_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "尚未配置 GEMINI_API_KEY。请在 backend/.env 中填写后再调用 Gemini 引擎，或先切换为「内置演示模式」。"
+            "尚未配置 GEMINI_API_KEY。请在顶部 BYOK 弹窗临时填写或配置 backend/.env，或先切换为「内置演示模式」。"
         )
 
     from google import genai
     from google.genai import types
     from PIL import Image
 
-    client = genai.Client(api_key=settings.gemini_api_key.strip())
+    client = genai.Client(api_key=api_key)
 
     schema_desc = _build_schema_instructions(template)
     prompt = f"""{template.system_prompt or "你是一位专业的企业文档结构化提取专家。"}
@@ -256,7 +371,7 @@ def _extract_with_gemini(template: Template, parsed: ParsedDocument) -> Extracti
             contents.append(img)
 
         response = client.models.generate_content(
-            model=settings.gemini_model,
+            model=model_name,
             contents=contents,
             config=types.GenerateContentConfig(
                 temperature=0.1,
@@ -279,25 +394,40 @@ def _extract_with_gemini(template: Template, parsed: ParsedDocument) -> Extracti
 
     return ExtractionResult(
         provider="gemini",
-        model_name=settings.gemini_model,
+        model_name=model_name,
         fields=fields,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
     )
 
 
-def _extract_with_openai(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+def _extract_with_openai(
+    template: Template,
+    parsed: ParsedDocument,
+    runtime_byok: RuntimeBYOK | None = None,
+) -> ExtractionResult:
     """使用 OpenAI 多模态视觉模型提取结构化字段与 2D 边界框坐标。"""
-    if not settings.openai_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("openai")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.openai_api_key.strip()
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.openai_base_url.strip()
+        or "https://api.openai.com/v1"
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.openai_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "OPENAI_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+            "OPENAI_API_KEY is not configured. Enter a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
     from openai import OpenAI
 
     client = OpenAI(
-        api_key=settings.openai_api_key.strip(),
-        base_url=settings.openai_base_url.strip() or "https://api.openai.com/v1",
+        api_key=api_key,
+        base_url=base_url,
     )
 
     schema_desc = _build_schema_instructions(template)
@@ -330,7 +460,7 @@ Output Requirements (strictly enforced):
         )
 
     completion = client.chat.completions.create(
-        model=settings.openai_model,
+        model=model_name,
         messages=[
             {"role": "user", "content": user_content},
         ],
@@ -351,18 +481,33 @@ Output Requirements (strictly enforced):
 
     return ExtractionResult(
         provider="openai",
-        model_name=settings.openai_model,
+        model_name=model_name,
         fields=fields,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
     )
 
 
-def _extract_with_claude(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+def _extract_with_claude(
+    template: Template,
+    parsed: ParsedDocument,
+    runtime_byok: RuntimeBYOK | None = None,
+) -> ExtractionResult:
     """使用 Anthropic Claude Messages API 多模态视觉提取结构化字段（零额外 SDK 依赖，复用 httpx）。"""
-    if not settings.claude_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("claude")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.anthropic_api_key.strip()
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.anthropic_base_url.rstrip("/")
+        or "https://api.anthropic.com"
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.anthropic_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "ANTHROPIC_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+            "ANTHROPIC_API_KEY is not configured. Enter a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
     import httpx
@@ -401,16 +546,15 @@ Output Requirements (strictly enforced):
         )
     content_blocks.append({"type": "text", "text": prompt})
 
-    base_url = settings.anthropic_base_url.rstrip("/") or "https://api.anthropic.com"
     resp = httpx.post(
-        f"{base_url}/v1/messages",
+        f"{base_url.rstrip('/')}/v1/messages",
         headers={
-            "x-api-key": settings.anthropic_api_key.strip(),
+            "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         },
         json={
-            "model": settings.anthropic_model,
+            "model": model_name,
             "max_tokens": 4096,
             "temperature": 0.1,
             "messages": [{"role": "user", "content": content_blocks}],
@@ -437,18 +581,36 @@ Output Requirements (strictly enforced):
 
     return ExtractionResult(
         provider="claude",
-        model_name=settings.anthropic_model,
+        model_name=model_name,
         fields=fields,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
     )
 
 
-def _extract_with_custom(template: Template, parsed: ParsedDocument) -> ExtractionResult:
+def _extract_with_custom(
+    template: Template,
+    parsed: ParsedDocument,
+    runtime_byok: RuntimeBYOK | None = None,
+) -> ExtractionResult:
     """使用自定义或私有化部署的 OpenAI-Compatible 引擎（如 Ollama / vLLM / Azure / 可选低成本模型）抽取电子 PDF 字段。"""
-    if not settings.custom_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("custom")
+    api_key = (
+        (runtime_byok.api_key if use_runtime and runtime_byok else None)
+        or settings.effective_custom_api_key
+        or "not-required"
+    )
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.effective_custom_base_url
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.effective_custom_model
+    )
+    if not (use_runtime or settings.custom_configured):
         raise RuntimeError(
-            "Custom / Self-Hosted LLM is not configured. Set CUSTOM_LLM_BASE_URL & CUSTOM_LLM_MODEL in backend/.env, or switch to Built-in Demo Mode."
+            "Custom / Self-Hosted LLM is not configured. Configure it in BYOK Settings, set CUSTOM_LLM_BASE_URL & CUSTOM_LLM_MODEL in backend/.env, or switch to Built-in Demo Mode."
         )
     if not parsed.has_text_layer:
         raise RuntimeError(
@@ -458,8 +620,8 @@ def _extract_with_custom(template: Template, parsed: ParsedDocument) -> Extracti
     from openai import OpenAI
 
     client = OpenAI(
-        api_key=settings.effective_custom_api_key or "not-required",
-        base_url=settings.effective_custom_base_url,
+        api_key=api_key,
+        base_url=base_url,
     )
 
     doc_text_chunks = []
@@ -493,7 +655,6 @@ Return JSON format:
 Document Text:
 {combined_text}"""
 
-    model_name = settings.effective_custom_model
     completion = client.chat.completions.create(
         model=model_name,
         messages=[
@@ -536,9 +697,41 @@ DEMO_SAMPLE_PRESETS: dict[str, list[dict[str, Any]]] = {
         {"key": "seller_name", "value": "智汇云计算服务有限公司", "quote": "智汇云计算服务有限公司", "confidence": 0.98, "page": 1},
         {"key": "item_summary", "value": "*信息技术服务*企业级AI算力月度订阅费", "quote": "*信息技术服务*企业级AI算力月度订阅费", "confidence": 0.92, "page": 1},
         {"key": "amount_excl_tax", "value": "12800.00", "quote": "12800.00", "confidence": 0.97, "page": 1},
-        # 故意设低置信度 + 轻微误差（原票面为 768.00，AI 误判为 788.00），用于展示人工 Diff 纠错闭环
+        # 故意设低置信度 + 轻微误差（原票面为 768.00，AI 误判为 788.00），用于展示人工 Diff 纠错与财务勾稽告警闭环
         {"key": "tax_amount", "value": "788.00", "quote": "768.00", "confidence": 0.64, "page": 1},
         {"key": "total_amount", "value": "13568.00", "quote": "13568.00", "confidence": 0.72, "page": 1},
+        {
+            "key": "line_items",
+            "value": [
+                {
+                    "description": "*信息技术服务*企业级AI算力月度订阅费",
+                    "qty": "1",
+                    "unit_price": "9800.00",
+                    "amount": "9800.00",
+                    "_quote": "*信息技术服务*企业级AI算力月度订阅费",
+                    "_page": 1,
+                },
+                {
+                    "description": "*信息技术服务*高速对象存储服务",
+                    "qty": "2",
+                    "unit_price": "900.00",
+                    "amount": "1800.00",
+                    "_quote": "*信息技术服务*高速对象存储服务",
+                    "_page": 1,
+                },
+                {
+                    "description": "*信息技术服务*7×24专属SLA技术支持",
+                    "qty": "1",
+                    "unit_price": "1200.00",
+                    "amount": "1200.00",
+                    "_quote": "*信息技术服务*7×24专属SLA技术支持",
+                    "_page": 1,
+                },
+            ],
+            "quote": "*信息技术服务*企业级AI算力月度订阅费",
+            "confidence": 0.94,
+            "page": 1,
+        },
     ],
     "contract": [
         {"key": "contract_title", "value": "企业级智能文档处理系统定制开发协议", "quote": "企业级智能文档处理系统定制开发协议", "confidence": 0.99, "page": 1},
@@ -577,9 +770,41 @@ DEMO_SAMPLE_PRESETS_EN: dict[str, list[dict[str, Any]]] = {
         {"key": "seller_name", "value": "ACME CLOUD SOLUTIONS INC.", "quote": "ACME CLOUD SOLUTIONS INC.", "confidence": 0.99, "page": 1},
         {"key": "item_summary", "value": "Enterprise AI Compute Cluster - Monthly Subscription", "quote": "Enterprise AI Compute Cluster - Monthly Subscription", "confidence": 0.95, "page": 1},
         {"key": "amount_excl_tax", "value": "12800.00", "quote": "12800.00", "confidence": 0.97, "page": 1},
-        # 故意设置低置信度与细微偏差（原文 1024.00，AI 误识为 1084.00）用于英文演示人工 Diff 纠偏
+        # 故意设置低置信度与细微偏差（原文 1024.00，AI 误识为 1084.00）用于英文演示人工 Diff 纠偏与财务勾稽告警
         {"key": "tax_amount", "value": "1084.00", "quote": "1024.00", "confidence": 0.63, "page": 1},
         {"key": "total_amount", "value": "13824.00", "quote": "13824.00", "confidence": 0.74, "page": 1},
+        {
+            "key": "line_items",
+            "value": [
+                {
+                    "description": "Enterprise AI Compute Cluster - Monthly Subscription",
+                    "qty": "1",
+                    "unit_price": "9800.00",
+                    "amount": "9800.00",
+                    "_quote": "Enterprise AI Compute Cluster - Monthly Subscription",
+                    "_page": 1,
+                },
+                {
+                    "description": "High-Speed Object Storage (NVMe 2TB Tier)",
+                    "qty": "2",
+                    "unit_price": "900.00",
+                    "amount": "1800.00",
+                    "_quote": "High-Speed Object Storage (NVMe 2TB Tier)",
+                    "_page": 1,
+                },
+                {
+                    "description": "24/7 Priority Enterprise SLA & Onboarding Support",
+                    "qty": "1",
+                    "unit_price": "1200.00",
+                    "amount": "1200.00",
+                    "_quote": "24/7 Priority Enterprise SLA & Onboarding Support",
+                    "_page": 1,
+                },
+            ],
+            "quote": "Enterprise AI Compute Cluster - Monthly Subscription",
+            "confidence": 0.95,
+            "page": 1,
+        },
     ],
     "contract": [
         {"key": "contract_title", "value": "Master AI Document Automation Agreement", "quote": "Master AI Document Automation Agreement", "confidence": 0.99, "page": 1},
@@ -634,7 +859,33 @@ def _extract_with_demo(
     for idx, schema_field in enumerate(template.fields_schema):
         key = schema_field["key"]
         label = schema_field["label"]
+        ftype = schema_field.get("field_type", "text")
         example = schema_field.get("example", "")
+
+        if ftype == "table":
+            cols = schema_field.get("columns") or [
+                {"key": "description", "label": "Item"},
+                {"key": "qty", "label": "Qty"},
+                {"key": "unit_price", "label": "Unit Price"},
+                {"key": "amount", "label": "Amount"},
+            ]
+            demo_row = {
+                c["key"]: ("1" if c["key"] == "qty" else "0.00" if c.get("type") == "currency" else f"[Demo:{c.get('label', c['key'])}]")
+                for c in cols
+                if isinstance(c, dict) and c.get("key")
+            }
+            raw_fields.append(
+                {
+                    "key": key,
+                    "value": [demo_row],
+                    "quote": "",
+                    "confidence": 0.65,
+                    "page": 1,
+                    "bbox": [300.0, 80.0, 420.0, 920.0],
+                }
+            )
+            continue
+
         matched_val = ""
         matched_quote = ""
         matched_page = 1

@@ -17,12 +17,14 @@ import {
   Trash2,
   UploadCloud,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type {
   BatchUploadItem,
   DemoSampleInfo,
+  DocumentJobStatus,
   DocumentListItem,
   ExportFormat,
   SelectableProvider,
@@ -37,6 +39,7 @@ interface IntakeViewProps {
   demoCatalog: DemoSampleInfo[];
   documents: DocumentListItem[];
   busyMessage: string | null;
+  asyncJob?: DocumentJobStatus | null;
   batchQueue: BatchUploadItem[];
   exporting: boolean;
   onUploadFiles: (
@@ -70,6 +73,7 @@ export function IntakeView({
   demoCatalog,
   documents,
   busyMessage,
+  asyncJob = null,
   batchQueue,
   exporting,
   onUploadFiles,
@@ -81,12 +85,26 @@ export function IntakeView({
 }: IntakeViewProps) {
   const { locale, t, localizeTemplateName } = useI18n();
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
-    templates[0]?.id ?? 'tpl_invoice_cn'
-  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('auto');
   const [selectedProvider, setSelectedProvider] = useState<SelectableProvider>('auto');
   const [isDragging, setIsDragging] = useState(false);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [showQuickTour, setShowQuickTour] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('docpulse_hide_tour_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissQuickTour = () => {
+    setShowQuickTour(false);
+    try {
+      window.localStorage.setItem('docpulse_hide_tour_v1', '1');
+    } catch {
+      // ignore
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -97,9 +115,12 @@ export function IntakeView({
     setSelectedDocIds((prev) => prev.filter((id) => validIds.has(id)));
   }, [documents]);
 
-  const effectiveTemplateId = templates.some((tpl) => tpl.id === selectedTemplateId)
-    ? selectedTemplateId
-    : (templates[0]?.id ?? 'tpl_invoice_cn');
+  const effectiveTemplateId =
+    selectedTemplateId === 'auto'
+      ? 'auto'
+      : templates.some((tpl) => tpl.id === selectedTemplateId)
+        ? selectedTemplateId
+        : 'auto';
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0 || busyMessage) return;
@@ -195,7 +216,42 @@ export function IntakeView({
   );
 
   return (
-    <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-6 py-6 space-y-7">
+    <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-6 py-6 space-y-6">
+      {/* 15 秒 3 步交互式快速指引条（可关闭） */}
+      {showQuickTour && (
+        <section className="rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50/70 to-violet-50 border border-indigo-200/80 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold text-[11px] shrink-0">
+              <Sparkles className="w-3 h-3" />
+              {locale === 'zh' ? '15 秒体验闭环' : '15-Sec Quick Tour'}
+            </span>
+            <span className="font-medium">
+              {locale === 'zh'
+                ? '① 点击下方「财务发票样本」加载 3 行明细 → ② 修正标红税额看财务勾稽瞬间变绿 → ③ 体验 Ask AI 溯源、3-Sheet Excel 导出或顶部「配置临时 BYOK Key」上传自己的单据'
+                : '① Click "Commercial SaaS Invoice" below (3 line items) → ② Fix the flagged tax amount to see Math Check turn green → ③ Try Ask AI citations, 3-Sheet Excel export, or "Set BYOK Key" in the header for your own PDFs'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={Boolean(busyMessage)}
+              onClick={() => void onLoadDemo('invoice', selectedProvider)}
+              className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+            >
+              {locale === 'zh' ? '立即体验发票闭环' : 'Launch Invoice Demo'}
+            </button>
+            <button
+              type="button"
+              onClick={dismissQuickTour}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/70 transition cursor-pointer"
+              title={locale === 'zh' ? '关闭指引' : 'Dismiss'}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* 顶部 Hero + 批量拖拽上传卡片 */}
       <section className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
         <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white">
@@ -222,6 +278,11 @@ export function IntakeView({
                   disabled={Boolean(busyMessage) || isBatchRunning || templates.length === 0}
                   className="h-9 px-3 rounded-lg bg-white/10 border border-white/20 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer disabled:opacity-70"
                 >
+                  <option value="auto" className="text-slate-900 font-semibold">
+                    {locale === 'zh'
+                      ? '✨ 自动识别单据类型并路由模板 (Auto-Classify)'
+                      : '✨ Auto-Classify & Route Template'}
+                  </option>
                   {templates.length === 0 ? (
                     <option value="" className="text-slate-900">
                       {loadingInitial ? t('loadingTemplates') : t('extractTemplate')}
@@ -292,10 +353,51 @@ export function IntakeView({
             }`}
           >
             {busyMessage ? (
-              <div className="py-4 flex flex-col items-center justify-center gap-3">
+              <div className="py-4 flex flex-col items-center justify-center gap-3 max-w-xl mx-auto">
                 <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
-                <p className="text-sm font-medium text-slate-800">{busyMessage}</p>
-                <p className="text-xs text-slate-500">{t('processingHint')}</p>
+                <p className="text-sm font-semibold text-slate-800">{busyMessage}</p>
+                {asyncJob ? (
+                  <div className="w-full space-y-2.5 pt-1">
+                    <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-indigo-600 to-blue-500 transition-all duration-300"
+                        style={{ width: `${Math.max(10, asyncJob.progress)}%` }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                      {(
+                        [
+                          ['rendering', locale === 'zh' ? '1. 高清渲染' : '1. Render Pages'],
+                          ['classifying', locale === 'zh' ? '2. 自动分类' : '2. Auto-Classify'],
+                          ['extracting', locale === 'zh' ? '3. 结构化提取' : '3. AI Extract'],
+                          ['validating', locale === 'zh' ? '4. 坐标与勾稽' : '4. BBox & Check'],
+                        ] as const
+                      ).map(([stageKey, label], idx) => {
+                        const order = ['rendering', 'classifying', 'extracting', 'validating', 'completed'];
+                        const curIdx = order.indexOf(asyncJob.stage);
+                        const done = curIdx > idx;
+                        const active = curIdx === idx;
+                        return (
+                          <div
+                            key={stageKey}
+                            className={`rounded-lg px-2 py-1.5 border font-medium flex items-center justify-center gap-1 ${
+                              done
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : active
+                                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700 animate-pulse'
+                                  : 'bg-white border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            {done && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                            <span className="truncate">{label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">{t('processingHint')}</p>
+                )}
               </div>
             ) : (
               <div className="flex flex-col items-center gap-3">
@@ -402,7 +504,12 @@ export function IntakeView({
                         <div className="text-[10px] text-slate-500 truncate">
                           {item.status === 'queued' && t('batchStatusQueued')}
                           {item.status === 'uploading' && t('batchStatusUploading')}
-                          {item.status === 'done' && t('batchStatusDone')}
+                          {item.status === 'done' &&
+                            (item.autoClassified && item.routedTemplateName
+                              ? locale === 'zh'
+                                ? `✨ 自动路由 → ${item.routedTemplateName}`
+                                : `✨ Routed → ${item.routedTemplateName}`
+                              : t('batchStatusDone'))}
                           {item.status === 'error' && (item.error || t('batchStatusError'))}
                         </div>
                       </div>
@@ -617,7 +724,18 @@ export function IntakeView({
                           </div>
                         </td>
                         <td className="py-3 px-3 text-slate-600">
-                          {localizeTemplateName(doc.template_id, doc.template_name)}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{localizeTemplateName(doc.template_id, doc.template_name)}</span>
+                            {doc.auto_classified && (
+                              <span
+                                title={doc.classification_reason ?? ''}
+                                className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />
+                                {locale === 'zh' ? '自动路由' : 'Auto'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
                           {doc.provider} · {doc.processing_ms}ms

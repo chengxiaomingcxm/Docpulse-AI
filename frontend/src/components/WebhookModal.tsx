@@ -5,7 +5,9 @@ import {
   Copy,
   Globe,
   Loader2,
+  RotateCw,
   Send,
+  ShieldCheck,
   Webhook,
   X,
   XCircle,
@@ -33,10 +35,12 @@ export function WebhookModal({
   const { locale, t } = useI18n();
 
   const [targetUrl, setTargetUrl] = useState(DEFAULT_MOCK_URL);
+  const [signingSecret, setSigningSecret] = useState('whsec_docpulse_demo_signing_key');
   const [previewJson, setPreviewJson] = useState<string>('');
   const [logs, setLogs] = useState<WebhookLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [sendingMode, setSendingMode] = useState<'simulate' | 'live' | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,13 +72,27 @@ export function WebhookModal({
     setSendingMode(simulate ? 'simulate' : 'live');
     setError(null);
     try {
-      const log = await api.pushWebhook(documentId, targetUrl, simulate);
+      const log = await api.pushWebhook(documentId, targetUrl, simulate, signingSecret);
       setLogs((prev) => [log, ...prev]);
       onDelivered?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Push failed');
     } finally {
       setSendingMode(null);
+    }
+  };
+
+  const handleRetry = async (logId: string) => {
+    setRetryingId(logId);
+    setError(null);
+    try {
+      const log = await api.retryWebhook(logId, signingSecret);
+      setLogs((prev) => [log, ...prev]);
+      onDelivered?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Retry failed');
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -186,6 +204,24 @@ export function WebhookModal({
                 {t('webhookRealPushBtn')}
               </button>
             </div>
+
+            {/* HMAC-SHA256 Signing Secret */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold shrink-0">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>HMAC-SHA256 Secret</span>
+              </div>
+              <input
+                type="text"
+                value={signingSecret}
+                onChange={(e) => setSigningSecret(e.target.value)}
+                placeholder="whsec_..."
+                className="flex-1 h-7.5 px-2.5 rounded-md border border-slate-200 bg-white font-mono text-[11px] text-slate-700 focus:outline-none focus:border-indigo-400"
+              />
+              <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                Header: X-DocPulse-Signature
+              </span>
+            </div>
           </div>
 
           {/* JSON Payload 预览 */}
@@ -245,9 +281,26 @@ export function WebhookModal({
                           {log.target_url}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
-                        {formatTime(log.created_at)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          {formatTime(log.created_at)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={retryingId === log.id || Boolean(sendingMode)}
+                          onClick={() => void handleRetry(log.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
+                            log.success
+                              ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                              : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                          }`}
+                        >
+                          <RotateCw
+                            className={`w-2.5 h-2.5 ${retryingId === log.id ? 'animate-spin' : ''}`}
+                          />
+                          {locale === 'zh' ? '重试' : 'Retry'}
+                        </button>
+                      </div>
                     </div>
                     <p className="text-[11px] font-mono text-slate-500 break-all">
                       {log.response_excerpt}

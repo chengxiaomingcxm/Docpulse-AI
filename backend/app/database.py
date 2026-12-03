@@ -1,7 +1,7 @@
 """数据库连接与会话管理。"""
 
 from collections.abc import Generator
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -36,7 +36,35 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """初始化所有数据表。"""
+    """初始化所有数据表，并对已有 SQLite 库执行轻量幂等列迁移。"""
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+
+    if settings.database_url.startswith("sqlite"):
+        _ensure_sqlite_columns()
+
+
+def _ensure_sqlite_columns() -> None:
+    """为旧版 SQLite 数据库安全补齐新增字段（向后兼容升级）。"""
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "templates": [
+            ("validation_rules", "JSON NOT NULL DEFAULT '[]'"),
+        ],
+        "documents": [
+            ("auto_classified", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("classification_confidence", "FLOAT"),
+            ("classification_reason", "VARCHAR(255)"),
+        ],
+    }
+    with engine.begin() as conn:
+        for table_name, cols in migrations.items():
+            existing = {
+                row[1]
+                for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            }
+            for col_name, col_ddl in cols:
+                if col_name not in existing:
+                    conn.execute(
+                        text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}")
+                    )

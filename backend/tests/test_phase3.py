@@ -36,7 +36,8 @@ def test_phase3_review_and_diff() -> None:
             ext = d_draft["extraction"]
             assert d_draft["status"] == "reviewing"
             assert ext["modified_fields_count"] == 1
-            assert abs(ext["accuracy_score"] - 8 / 9) < 0.001
+            total_f = ext["total_fields"]
+            assert abs(ext["accuracy_score"] - (total_f - 1) / total_f) < 0.001
             assert len(ext["diff_records"]) == 1
             assert ext["diff_records"][0]["key"] == "tax_amount"
             assert ext["diff_records"][0]["old_value"] == "788.00"

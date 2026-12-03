@@ -39,7 +39,8 @@ def test_phase1_pipeline() -> None:
 
             ext = doc["extraction"]
             assert ext is not None
-            assert ext["total_fields"] == 9
+            expected_fields = 10 if key == "invoice" else 9
+            assert ext["total_fields"] == expected_fields
             assert ext["low_confidence_count"] >= 1
 
             # 校验几乎所有字段都精准命中了原文 BBox 坐标
@@ -74,7 +75,7 @@ def test_phase1_pipeline() -> None:
         up_doc = res_upload.json()
         created_ids.append(up_doc["id"])
         assert up_doc["page_count"] == 1
-        assert up_doc["extraction"]["total_fields"] == 9
+        assert up_doc["extraction"]["total_fields"] == 10
         print(f"  [OK] upload PNG: id={up_doc['id']}, status={up_doc['status']}")
 
         # 4. 测试重新提取接口

@@ -25,6 +25,7 @@ from app.services.extractor import (
     resolve_provider,
 )
 from app.services.pdf_parser import ParsedDocument, locate_text_in_pdf
+from app.services.runtime_byok import RuntimeBYOK
 
 
 @dataclass
@@ -49,20 +50,21 @@ def answer_document_question(
     history: list[dict[str, str]] | None = None,
     provider: str = "auto",
     lang: str = "en",
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
     """统一文档问答入口：自动路由引擎、解析引用并执行 PyMuPDF 精确 BBox 坐标回溯。"""
-    chosen = resolve_provider(provider, parsed)
+    chosen = resolve_provider(provider, parsed, runtime_byok=runtime_byok)
     started = time.perf_counter()
     clean_history = (history or [])[-6:]
 
     if chosen == "openai":
-        res = _ask_with_openai(doc, parsed, question, clean_history, lang)
+        res = _ask_with_openai(doc, parsed, question, clean_history, lang, runtime_byok=runtime_byok)
     elif chosen == "gemini":
-        res = _ask_with_gemini(doc, parsed, question, clean_history, lang)
+        res = _ask_with_gemini(doc, parsed, question, clean_history, lang, runtime_byok=runtime_byok)
     elif chosen == "claude":
-        res = _ask_with_claude(doc, parsed, question, clean_history, lang)
+        res = _ask_with_claude(doc, parsed, question, clean_history, lang, runtime_byok=runtime_byok)
     elif chosen == "custom":
-        res = _ask_with_custom(doc, parsed, question, clean_history, lang)
+        res = _ask_with_custom(doc, parsed, question, clean_history, lang, runtime_byok=runtime_byok)
     else:
         res = _ask_with_demo(doc, parsed, question, lang)
 
@@ -249,17 +251,29 @@ def _ask_with_openai(
     question: str,
     history: list[dict[str, str]],
     lang: str,
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
-    if not settings.openai_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("openai")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.openai_api_key.strip()
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.openai_base_url.strip()
+        or "https://api.openai.com/v1"
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.openai_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "OPENAI_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+            "OPENAI_API_KEY is not configured. Configure a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
     from openai import OpenAI
 
     client = OpenAI(
-        api_key=settings.openai_api_key.strip(),
-        base_url=settings.openai_base_url.strip() or "https://api.openai.com/v1",
+        api_key=api_key,
+        base_url=base_url,
     )
     prompt = _build_qa_prompt(doc, parsed, question, history, lang)
     user_content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
@@ -276,7 +290,7 @@ def _ask_with_openai(
             )
 
     completion = client.chat.completions.create(
-        model=settings.openai_model,
+        model=model_name,
         messages=[{"role": "user", "content": user_content}],
         temperature=0.1,
         response_format={"type": "json_object"},
@@ -287,7 +301,7 @@ def _ask_with_openai(
         content,
         parsed,
         provider="openai",
-        model_name=settings.openai_model,
+        model_name=model_name,
         prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
         completion_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
     )
@@ -299,17 +313,24 @@ def _ask_with_gemini(
     question: str,
     history: list[dict[str, str]],
     lang: str,
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
-    if not settings.gemini_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("gemini")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.gemini_api_key.strip()
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.gemini_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "GEMINI_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+            "GEMINI_API_KEY is not configured. Configure a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
     from google import genai
     from google.genai import types
     from PIL import Image
 
-    client = genai.Client(api_key=settings.gemini_api_key.strip())
+    client = genai.Client(api_key=api_key)
     prompt = _build_qa_prompt(doc, parsed, question, history, lang)
     contents: list[Any] = [prompt]
     images_to_close: list[Image.Image] = []
@@ -322,7 +343,7 @@ def _ask_with_gemini(
                 contents.append(img)
 
         response = client.models.generate_content(
-            model=settings.gemini_model,
+            model=model_name,
             contents=contents,
             config=types.GenerateContentConfig(
                 temperature=0.1,
@@ -338,7 +359,7 @@ def _ask_with_gemini(
         response.text or "{}",
         parsed,
         provider="gemini",
-        model_name=settings.gemini_model,
+        model_name=model_name,
         prompt_tokens=int(getattr(usage, "prompt_token_count", 0) or 0),
         completion_tokens=int(getattr(usage, "candidates_token_count", 0) or 0),
     )
@@ -350,10 +371,22 @@ def _ask_with_claude(
     question: str,
     history: list[dict[str, str]],
     lang: str,
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
-    if not settings.claude_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("claude")
+    api_key = runtime_byok.api_key if use_runtime and runtime_byok else settings.anthropic_api_key.strip()
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.anthropic_base_url.rstrip("/")
+        or "https://api.anthropic.com"
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.anthropic_model
+    )
+    if not api_key:
         raise RuntimeError(
-            "ANTHROPIC_API_KEY is not configured. Add it to backend/.env (BYOK) or switch to Built-in Demo Mode."
+            "ANTHROPIC_API_KEY is not configured. Configure a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
     import httpx
@@ -371,16 +404,15 @@ def _ask_with_claude(
             )
     content_blocks.append({"type": "text", "text": prompt})
 
-    base_url = settings.anthropic_base_url.rstrip("/") or "https://api.anthropic.com"
     resp = httpx.post(
-        f"{base_url}/v1/messages",
+        f"{base_url.rstrip('/')}/v1/messages",
         headers={
-            "x-api-key": settings.anthropic_api_key.strip(),
+            "x-api-key": api_key,
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         },
         json={
-            "model": settings.anthropic_model,
+            "model": model_name,
             "max_tokens": 2048,
             "temperature": 0.1,
             "messages": [{"role": "user", "content": content_blocks}],
@@ -399,7 +431,7 @@ def _ask_with_claude(
         "\n".join(text_parts) or "{}",
         parsed,
         provider="claude",
-        model_name=settings.anthropic_model,
+        model_name=model_name,
         prompt_tokens=int(usage.get("input_tokens", 0) or 0),
         completion_tokens=int(usage.get("output_tokens", 0) or 0),
     )
@@ -411,10 +443,25 @@ def _ask_with_custom(
     question: str,
     history: list[dict[str, str]],
     lang: str,
+    runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
-    if not settings.custom_configured:
+    use_runtime = runtime_byok is not None and runtime_byok.has_provider("custom")
+    api_key = (
+        (runtime_byok.api_key if use_runtime and runtime_byok else None)
+        or settings.effective_custom_api_key
+        or "not-required"
+    )
+    base_url = (
+        (runtime_byok.base_url if use_runtime and runtime_byok and runtime_byok.base_url else None)
+        or settings.effective_custom_base_url
+    )
+    model_name = (
+        (runtime_byok.model if use_runtime and runtime_byok and runtime_byok.model else None)
+        or settings.effective_custom_model
+    )
+    if not (use_runtime or settings.custom_configured):
         raise RuntimeError(
-            "Custom / Self-Hosted LLM is not configured. Set CUSTOM_LLM_BASE_URL & CUSTOM_LLM_MODEL in backend/.env, or switch to Built-in Demo Mode."
+            "Custom / Self-Hosted LLM is not configured. Configure it in BYOK Settings, set CUSTOM_LLM_BASE_URL & CUSTOM_LLM_MODEL in backend/.env, or switch to Built-in Demo Mode."
         )
     if not parsed.has_text_layer:
         raise RuntimeError(
@@ -424,11 +471,10 @@ def _ask_with_custom(
     from openai import OpenAI
 
     client = OpenAI(
-        api_key=settings.effective_custom_api_key or "not-required",
-        base_url=settings.effective_custom_base_url,
+        api_key=api_key,
+        base_url=base_url,
     )
     prompt = _build_qa_prompt(doc, parsed, question, history, lang)
-    model_name = settings.effective_custom_model
     completion = client.chat.completions.create(
         model=model_name,
         messages=[{"role": "user", "content": prompt}],

@@ -9,7 +9,7 @@
 
 **DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real-world business workflows — invoices, commercial contracts, resumes, freight waybills, and custom industry documents.
 
-Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Multimodal Extraction → Visual Bounding-Box Grounding → Grounded Document Q&A (`Ask AI` with Clickable Visual Citations) → Inline Human Diff Verification → Approval Locking → Excel/CSV/Webhook ERP Ingestion → ROI & Accuracy Analytics**.
+Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **Auto-Classify Document Routing → Async Step-by-Step Multimodal Extraction (Flat Fields + Multi-Row Line Items) → Deterministic Financial Math & Business Rule Validation → Visual Bounding-Box Grounding → Grounded Document Q&A (`Ask AI`) → Inline Human Diff Verification → 3-Sheet Excel / Signed Webhook ERP Ingestion → ROI & Accuracy Analytics**.
 
 <p align="center">
   <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key)</strong></a>
@@ -23,24 +23,31 @@ Unlike basic LLM chat wrappers, DocPulse AI closes the full enterprise loop: **M
 
 ## Key Highlights
 
-- **Visual Source Grounding (Bidirectional BBox Sync)**
-  - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right.
-  - Click any extracted field → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
+- **Multi-Row Line Items Extraction & Deterministic Business Validation**
+  - Extracts both flat header fields and **multi-row `table` line items** (e.g., invoice SKU / qty / unit price / amount) with inline row editing, add/delete rows, and **row-level BBox highlighting** on the source document.
+  - Built-in **Deterministic Validation Engine** (`math_sum`, `table_sum`, `date_order`, `regex`): instantly flags invoice math discrepancies (e.g., `Subtotal + Tax ≠ Total`, showing exact delta) and flips green in real time the moment a reviewer corrects the field.
+- **Auto-Classify & Template Routing + Async Step-by-Step Progress**
+  - Drop mixed documents (invoices, contracts, resumes) with **`✨ Auto-Classify & Route`** enabled — automatically classifies each document and routes it to the best schema template with confidence badges.
+  - Background async processing (`/api/documents/upload-async` + `/status`) with live 4-step progress feedback (`Render Pages → Auto-Classify → AI Extract → BBox & Math Check`).
+- **Visual Source Grounding (Bidirectional BBox Sync & Smart Label Avoidance)**
+  - Side-by-side split workbench: interactive multi-page PDF/image canvas on the left (`55%–200%` zoom, fit-width) and structured schema form on the right, with collision-aware BBox labels that never obscure adjacent numbers.
+  - Click any extracted field or line item → automatically jumps across pages, scrolls, and pulses the exact source region on the document. Click any bounding box → focuses the corresponding input field.
 - **Grounded Document Q&A (`Ask AI` with Clickable Visual Citations)**
   - Built-in chat assistant tab right inside the workbench to ask natural-language questions (*"Is there any tax calculation discrepancy?"*, *"What is the liquidated damages cap & governing law?"*) with **clickable citation pills (`[1] P2`)** that jump across pages and pulse-highlight the exact line on the PDF.
   - **Strict Anti-Hallucination Abstention**: clearly labels answers as `Grounded · N source(s)` or `Not in document` when supporting evidence is absent, plus 1-click **Add to Reviewer Notes** integration and zero-key Demo support.
-- **Model-Agnostic / BYOK AI Routing (Enterprise & GDPR-Friendly)**
-  - **Bring Your Own Key (BYOK)**: Native multimodal support for **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-2.5-flash`)**, and **Anthropic Claude (`claude-3-5-sonnet`)** with normalized 2D bounding boxes (`[ymin, xmin, ymax, xmax]`) and PyMuPDF character-level coordinate refinement.
-  - **Self-Hosted & OpenAI-Compatible Endpoints**: Drop-in support for private **Ollama / vLLM** deployments (zero external data egress for strict GDPR/HIPAA compliance), **Azure OpenAI**, or optional low-cost OpenAI-compatible engines (such as DeepSeek) via `CUSTOM_LLM_BASE_URL`.
-  - **Zero-Friction Demo Mode**: Auto-generates realistic English & Chinese commercial PDFs (SaaS Invoice, 2-page MSA Contract, Tech Resume) with intentional low-confidence flags so clients can test the full workflow immediately without API keys.
+- **Model-Agnostic / Session BYOK AI Routing (Enterprise & GDPR-Friendly)**
+  - **In-Browser Session BYOK**: Visitors can click **`Set BYOK Key`** in the header to test their own real PDFs/images with OpenAI, Gemini, Claude, or Custom endpoints — keys stay strictly in `sessionStorage` and are sent via per-request headers with zero server-side persistence.
+  - **Self-Hosted & OpenAI-Compatible Endpoints**: Drop-in support for private **Ollama / vLLM** deployments (zero external data egress for strict GDPR/HIPAA compliance), **Azure OpenAI**, or optional low-cost OpenAI-compatible engines via `CUSTOM_LLM_BASE_URL`.
+  - **Zero-Friction Demo Mode**: Auto-generates realistic English & Chinese commercial PDFs (3-row SaaS Invoice, 2-page MSA Contract, Tech Resume) with intentional low-confidence & math-mismatch flags so clients can test the full workflow in 15 seconds without API keys.
 - **Human-in-the-Loop Diff Audit & Power-User Shortcuts**
   - Live inline red/green Diff comparison (`AI Original` → `Human Fix`), single-field one-click revert, verification checkboxes, and dedicated **Diff Audit** view.
   - Keyboard shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft) and full status lifecycle (`In Review` → `Approved & Locked` / `Rejected` / `Unlock`).
 - **Custom Schema Template Builder**
   - Visual no-code schema editor to create, clone, and manage custom extraction templates for any vertical (includes a 1-click *International Air Waybill / Logistics* starter draft).
-- **Batch Queue, Styled Excel Export & ERP Webhook Integration**
-  - Drag & drop multiple PDFs/images at once with live progress queue, mobile browser camera capture support, and multi-select batch export to **2-sheet styled Excel (`.xlsx`: Extracted Data + Diff Audit Trail)**, **UTF-8 BOM CSV**, and **JSON**.
-  - Built-in Webhook push console with JSON payload preview, simulated ERP endpoint, live HTTP POST delivery, and delivery logs.
+- **Developer REST API Drawer, 3-Sheet Excel Export & Signed ERP Webhooks**
+  - Built-in **`API`** integration modal generating ready-to-copy `cURL`, `Python`, `Node.js`, and HMAC verification snippets for ERP / n8n / Make / Zapier workflows.
+  - Multi-select batch export to **3-sheet styled Excel (`.xlsx`: `Extracted_Data` + `Diff_Audit_Trail` + `Line_Items`)**, **UTF-8 BOM CSV**, and **JSON**.
+  - Production-grade Webhook console with **HMAC-SHA256 signing (`X-DocPulse-Signature`)**, custom signing secret, payload preview, simulated/live HTTP POST, delivery logs, and **1-click retry**.
 - **ROI & Prompt Tuning Analytics Dashboard**
   - Tracks first-pass AI field accuracy (derived from human Diffs), estimated labor time saved, token cost, latency by model, and **Most Frequently Corrected Fields** to guide prompt iteration.
 - **Full English / Chinese Bilingual Support (`?lang=en` / `?lang=zh`)**

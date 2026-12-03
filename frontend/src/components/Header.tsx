@@ -1,18 +1,21 @@
 import {
   ArrowLeft,
   BarChart3,
-  Cpu,
+  Briefcase,
+  Code2,
   FileText,
+  KeyRound,
   Languages,
   Layers,
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
-import type { NavTab, SystemStatus } from '../types';
+import type { NavTab, RuntimeByokConfig, SystemStatus } from '../types';
 
 interface HeaderProps {
   status: SystemStatus | null;
+  byokConfig: RuntimeByokConfig | null;
   wakingUp?: boolean;
   activeNav: NavTab;
   inWorkbench: boolean;
@@ -20,11 +23,14 @@ interface HeaderProps {
   onSelectNav: (tab: NavTab) => void;
   onBackHome: () => void;
   onRefresh: () => void;
+  onOpenByokModal: () => void;
+  onOpenApiModal: () => void;
   refreshing?: boolean;
 }
 
 export function Header({
   status,
+  byokConfig,
   wakingUp = false,
   activeNav,
   inWorkbench,
@@ -32,6 +38,8 @@ export function Header({
   onSelectNav,
   onBackHome,
   onRefresh,
+  onOpenByokModal,
+  onOpenApiModal,
   refreshing = false,
 }: HeaderProps) {
   const { locale, setLocale, t } = useI18n();
@@ -140,24 +148,34 @@ export function Header({
             .map(([, label]) => label);
 
           return (
-            <div className="hidden xl:flex items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <div className="hidden lg:flex items-center gap-2 text-xs">
+              <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 {t('serviceOnline')}
               </span>
-              <span
+              <button
+                type="button"
+                onClick={onOpenByokModal}
                 title={t('byokTooltip')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
-                  activeProviders.length > 0
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-medium transition cursor-pointer ${
+                  byokConfig
+                    ? 'bg-violet-50 text-violet-700 border-violet-300 hover:bg-violet-100'
+                    : activeProviders.length > 0
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/50'
                 }`}
               >
-                <Cpu className="w-3.5 h-3.5" />
-                {activeProviders.length > 0
-                  ? t('byokActiveBadge', { providers: activeProviders.join(' · ') })
-                  : t('byokReadyBadge')}
-              </span>
+                <KeyRound className="w-3.5 h-3.5" />
+                {byokConfig
+                  ? locale === 'zh'
+                    ? `会话 BYOK · ${byokConfig.provider.toUpperCase()}`
+                    : `Session BYOK · ${byokConfig.provider.toUpperCase()}`
+                  : activeProviders.length > 0
+                    ? t('byokActiveBadge', { providers: activeProviders.join(' · ') })
+                    : locale === 'zh'
+                      ? '配置临时 BYOK Key'
+                      : 'Set BYOK Key'}
+              </button>
             </div>
           );
         })()}
@@ -206,6 +224,27 @@ export function Header({
             EN
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenApiModal}
+          className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition cursor-pointer"
+          title={locale === 'zh' ? 'REST API 与 Webhook 接入代码' : 'REST API & Webhook Integration Code'}
+        >
+          <Code2 className="w-3.5 h-3.5 text-indigo-600" />
+          <span>API</span>
+        </button>
+
+        <a
+          href="https://www.upwork.com/freelancers/~01e79ad52fe73d607e"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition shadow-2xs"
+          title={locale === 'zh' ? '企业定制开发 / ERP 对接 / 私有化部署' : 'Hire for Custom IDP & ERP Integration'}
+        >
+          <Briefcase className="w-3.5 h-3.5 text-indigo-300" />
+          <span>{locale === 'zh' ? '定制对接' : 'Hire Me'}</span>
+        </a>
 
         <button
           type="button"

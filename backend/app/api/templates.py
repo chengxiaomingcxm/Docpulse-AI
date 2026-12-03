@@ -38,6 +38,7 @@ def create_template(payload: TemplateCreate, db: Session = Depends(get_db)) -> T
         category=payload.category.strip() or "custom",
         description=payload.description.strip(),
         fields_schema=[f.model_dump() for f in payload.fields_schema],
+        validation_rules=payload.validation_rules,
         system_prompt=payload.system_prompt.strip(),
         is_builtin=False,
     )
@@ -64,6 +65,8 @@ def update_template(
         template.description = payload.description.strip()
     if payload.fields_schema is not None:
         template.fields_schema = [f.model_dump() for f in payload.fields_schema]
+    if payload.validation_rules is not None:
+        template.validation_rules = payload.validation_rules
     if payload.system_prompt is not None:
         template.system_prompt = payload.system_prompt.strip()
 
