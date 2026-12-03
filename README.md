@@ -1,5 +1,6 @@
 # DocPulse AI — Enterprise Intelligent Document Processing (IDP) & Human-in-the-Loop Workbench
 
+[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
@@ -214,16 +215,13 @@ npm run dev
 
 ```bash
 cd backend
-# Windows PowerShell
-$env:PYTHONPATH="."
-.\.venv\Scripts\python.exe tests\test_phase0.py
-.\.venv\Scripts\python.exe tests\test_phase1.py
-.\.venv\Scripts\python.exe tests\test_phase3.py
-.\.venv\Scripts\python.exe tests\test_phase4.py
-.\.venv\Scripts\python.exe tests\test_phase5.py
-.\.venv\Scripts\python.exe tests\test_phase6_qa.py
-.\.venv\Scripts\python.exe tests\test_phase7_pro_features.py
+pip install pytest
+# macOS / Linux: PYTHONPATH=. python -m pytest -v tests
+# Windows PowerShell:
+$env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest -v tests
 ```
+
+The same suite runs automatically on every push and pull request via GitHub Actions (`.github/workflows/ci.yml`), together with the frontend TypeScript check and production build.
 
 Covers schema CRUD, bilingual PDF rendering & BBox grounding, Line Items table extraction & 3-sheet Excel export, deterministic financial math validation, Auto-Classify routing, async job progress, grounded Ask AI + anti-hallucination abstention, HMAC-SHA256 Webhook signing & retry, and SSRF protection across 9 restricted target vectors.
 
@@ -262,6 +260,20 @@ docpulse-ai/
 ├── docker-compose.yml           # Private deployment orchestration
 └── start-dev.bat                # Windows one-click dev launcher
 ```
+
+---
+
+## Limitations
+
+Stated plainly, so you can judge fit before deploying:
+
+- **Self-hosted, single-tenant workbench — not a multi-tenant SaaS.** There is no built-in user login, tenant isolation, or per-user permissions. For team use, deploy it inside your VPC behind an authenticating reverse proxy (Nginx Basic Auth, OAuth2 Proxy, Cloudflare Access, or your OIDC provider).
+- **SQLite storage by default.** Fine for a single team and demo workloads; high-volume production use should move to PostgreSQL.
+- **Async jobs are in-process.** `upload-async` progress lives in the API process memory — run a single worker; progress is lost on restart. A durable queue (Redis / Celery / RQ) is the next step for scale.
+- **No built-in audit log of reviewer identity.** Diff history records what changed, not who changed it (there is no user model yet).
+- **Extraction quality depends on the chosen model.** Zero-key Demo Mode uses built-in samples; real documents require a BYOK or server-side model key.
+
+These are the current scope, not bugs — each can be added per client requirement.
 
 ---
 

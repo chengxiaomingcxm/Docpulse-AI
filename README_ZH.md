@@ -1,5 +1,6 @@
 # DocPulse AI — 企业级智能文档提取（IDP）与人工校对工作台
 
+[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/前端-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
@@ -216,16 +217,13 @@ npm run dev
 
 ```bash
 cd backend
-# Windows PowerShell
-$env:PYTHONPATH="."
-.\.venv\Scripts\python.exe tests\test_phase0.py
-.\.venv\Scripts\python.exe tests\test_phase1.py
-.\.venv\Scripts\python.exe tests\test_phase3.py
-.\.venv\Scripts\python.exe tests\test_phase4.py
-.\.venv\Scripts\python.exe tests\test_phase5.py
-.\.venv\Scripts\python.exe tests\test_phase6_qa.py
-.\.venv\Scripts\python.exe tests\test_phase7_pro_features.py
+pip install pytest
+# macOS / Linux：PYTHONPATH=. python -m pytest -v tests
+# Windows PowerShell：
+$env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest -v tests
 ```
+
+每次 push 与 Pull Request 都会由 GitHub Actions（`.github/workflows/ci.yml`）自动运行同一套后端测试，并同时执行前端 TypeScript 类型检查与生产构建。
 
 覆盖模板管理、中英文 PDF 渲染与坐标精修、3 行 Line Items 提取与 3 Sheet Excel 导出、财务勾稽校验红绿切换、Auto-Classify 路由、异步任务 4 步进度、Ask AI 防幻觉溯源、HMAC-SHA256 Webhook 签名/重试，以及 9 类内网/云元数据 SSRF 拦截单测。
 
@@ -264,6 +262,20 @@ docpulse-ai/
 ├── docker-compose.yml           # 一键私有化部署编排
 └── start-dev.bat                # Windows 一键开发启动脚本
 ```
+
+---
+
+## 当前限制
+
+如实列出，方便你在部署前判断是否适配：
+
+- **自托管单租户工作台，而非多租户 SaaS。** 目前不内置用户登录、租户隔离与按人权限。团队使用时，建议部署在内网 / VPC 中，并在前面挂一层带认证的反向代理（Nginx Basic Auth、OAuth2 Proxy、Cloudflare Access 或企业 OIDC / 企微 / 钉钉单点登录）。
+- **默认使用 SQLite 存储。** 适合单团队与演示场景；高并发生产环境建议迁移至 PostgreSQL。
+- **异步任务为进程内实现。** `upload-async` 进度保存在 API 进程内存中，请以单 worker 运行，服务重启后进度会丢失；规模化场景下一步可接入 Redis / Celery / RQ 等持久化队列。
+- **暂未记录审核人身份。** Diff 历史记录“改了什么”，但尚未记录“谁改的”（当前没有用户模型）。
+- **提取质量取决于所选模型。** 零 Key 演示模式使用内置样本；处理真实单据需配置 BYOK 或服务端模型 Key。
+
+以上属于当前的产品范围，而非 Bug——均可按客户需求定制补齐。
 
 ---
 
