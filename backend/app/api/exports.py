@@ -11,10 +11,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -25,6 +24,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import Document, WebhookLog
+from app.services.url_security import validate_outbound_url
 
 
 router = APIRouter(prefix="/api/exports", tags=["导出与集成"])
@@ -44,6 +44,12 @@ class WebhookPushRequest(BaseModel):
     document_id: str
     target_url: str = Field(..., min_length=4, max_length=500)
     simulate: bool = False
+    signing_secret: str = Field(default="", max_length=256)
+
+
+class WebhookRetryRequest(BaseModel):
+    """Webhook 重试请求体（通过 Body 传递签名密钥，避免落入 URL/网关访问日志）。"""
+
     signing_secret: str = Field(default="", max_length=256)
 
 
@@ -457,14 +463,13 @@ async def _execute_webhook_delivery(
             ensure_ascii=False,
         )
     else:
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise HTTPException(
-                status_code=400,
-                detail="请输入有效的 http://、https:// 或 mock:// Webhook 地址",
-            )
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            url = validate_outbound_url(url, field_name="Webhook target_url")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            # 禁止自动跟随 302 重定向，防止通过外部跳转绕过 SSRF 校验
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
                 resp = await client.post(
                     url,
                     content=raw_body,
@@ -527,20 +532,25 @@ async def push_document_webhook(
 @router.post("/webhook/{log_id}/retry", response_model=WebhookLogOut)
 async def retry_webhook_delivery(
     log_id: str,
-    signing_secret: str = Query(default=""),
+    payload: WebhookRetryRequest | None = Body(default=None),
+    x_docpulse_signing_secret: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> WebhookLogOut:
-    """对历史 Webhook 投递记录执行一键重试。"""
+    """对历史 Webhook 投递记录执行一键重试（密钥仅从请求体或 Header 读取，不走 URL Query）。"""
     prev_log = db.get(WebhookLog, log_id)
     if not prev_log:
         raise HTTPException(status_code=404, detail="Webhook 日志记录不存在")
     docs = _load_documents_for_export(db, [prev_log.document_id])
+    secret = (
+        (payload.signing_secret if payload else "")
+        or (x_docpulse_signing_secret or "")
+    )
     return await _execute_webhook_delivery(
         db=db,
         doc=docs[0],
         target_url=prev_log.target_url,
         simulate=prev_log.target_url.startswith("mock://"),
-        signing_secret=signing_secret,
+        signing_secret=secret,
     )
 
 

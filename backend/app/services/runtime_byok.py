@@ -9,7 +9,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from fastapi import Request
+from fastapi import HTTPException, Request
+
+from app.services.url_security import validate_outbound_url
 
 
 VALID_BYOK_PROVIDERS = {"openai", "gemini", "claude", "custom"}
@@ -45,6 +47,13 @@ def extract_runtime_byok(request: Request) -> RuntimeBYOK | None:
 
     if not provider and not api_key and not base_url:
         return None
+
+    # 若用户提供了自定义 Base URL，强制执行 SSRF 防护校验（拦截回环/内网/云元数据地址）
+    if base_url:
+        try:
+            base_url = validate_outbound_url(base_url, field_name="X-BYOK-Base-Url")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # 若未显式传 provider 但传了 key，根据常见前缀智能推断
     if not provider and api_key:

@@ -212,10 +212,11 @@ export const api = {
 
   retryWebhook: (logId: string, signingSecret = '') =>
     request<WebhookLogItem>(
-      `/api/exports/webhook/${encodeURIComponent(logId)}/retry${
-        signingSecret ? `?signing_secret=${encodeURIComponent(signingSecret)}` : ''
-      }`,
-      { method: 'POST' }
+      `/api/exports/webhook/${encodeURIComponent(logId)}/retry`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ signing_secret: signingSecret }),
+      }
     ),
 
   listWebhookLogs: (documentId?: string) =>

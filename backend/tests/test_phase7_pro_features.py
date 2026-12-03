@@ -132,7 +132,7 @@ def test_phase7_pro_features() -> None:
             assert st_data["auto_classified"] is True
             print("  [OK] Async upload (/upload-async) & step progress (/status) verified")
 
-            # 5. 验证 Webhook HMAC-SHA256 签名与失败/历史一键重试 (/retry)
+            # 5. 验证 Webhook HMAC-SHA256 签名与安全重试（Body / Header 传参，不走 URL Query）
             r_wh = client.post(
                 "/api/exports/webhook",
                 json={
@@ -148,14 +148,62 @@ def test_phase7_pro_features() -> None:
             assert wh_log["signature_header"].startswith("t=") and ",v1=" in wh_log["signature_header"]
 
             r_retry = client.post(
-                f"/api/exports/webhook/{wh_log['id']}/retry?signing_secret=whsec_unit_test_secret"
+                f"/api/exports/webhook/{wh_log['id']}/retry",
+                json={"signing_secret": "whsec_unit_test_secret"},
             )
             assert r_retry.status_code == 200, r_retry.text
             retry_log = r_retry.json()
             assert retry_log["id"] != wh_log["id"]
             assert retry_log["success"] is True
             assert ",v1=" in retry_log["signature_header"]
-            print("  [OK] Webhook HMAC-SHA256 signature & 1-click retry verified")
+
+            # 也验证 Header 方式传递 signing_secret
+            r_retry_hdr = client.post(
+                f"/api/exports/webhook/{wh_log['id']}/retry",
+                headers={"X-DocPulse-Signing-Secret": "whsec_header_secret"},
+            )
+            assert r_retry_hdr.status_code == 200, r_retry_hdr.text
+            print("  [OK] Webhook HMAC-SHA256 signature & Body/Header retry verified")
+
+            # 6. 验证 SSRF 防护（拦截回环、内网、云元数据与 IPv4-mapped IPv6）
+            ssrf_urls = [
+                "http://127.0.0.1:8000/admin",
+                "http://localhost:11434/v1",
+                "http://169.254.169.254/latest/meta-data/",
+                "http://100.100.100.200/latest/meta-data/",
+                "http://10.0.0.1/internal",
+                "http://192.168.1.10/erp",
+                "http://[::1]:8000/secret",
+                "http://[::ffff:169.254.169.254]/latest/meta-data/",
+                "http://metadata.google.internal/computeMetadata/v1/",
+            ]
+            for bad_url in ssrf_urls:
+                # 6a. Webhook target_url SSRF 拦截
+                r_bad_wh = client.post(
+                    "/api/exports/webhook",
+                    json={
+                        "document_id": inv_doc["id"],
+                        "target_url": bad_url,
+                        "simulate": False,
+                    },
+                )
+                assert r_bad_wh.status_code == 400, (
+                    f"Expected 400 SSRF block for webhook {bad_url}, got {r_bad_wh.status_code}"
+                )
+
+                # 6b. X-BYOK-Base-Url SSRF 拦截
+                r_bad_byok = client.post(
+                    "/api/documents/demo/invoice?provider=demo",
+                    headers={
+                        "X-BYOK-Provider": "custom",
+                        "X-BYOK-Base-Url": bad_url,
+                        "X-BYOK-Model": "local-test",
+                    },
+                )
+                assert r_bad_byok.status_code == 400, (
+                    f"Expected 400 SSRF block for BYOK {bad_url}, got {r_bad_byok.status_code}"
+                )
+            print(f"  [OK] SSRF protection blocked all {len(ssrf_urls)} restricted Webhook & BYOK targets")
 
         finally:
             for doc_id in created_ids:

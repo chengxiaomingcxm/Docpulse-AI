@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # 演示模式：未配置外部模型 Key 时仍可完整体验样本提取与校对闭环
     enable_demo_mode: bool = True
 
+    # 出站 URL SSRF 防护开关：公开云端 Demo 默认禁止访问内网/回环/云元数据地址；
+    # 私有化内网部署对接本地 Ollama / 内网 ERP 时可显式设为 true
+    allow_private_network_urls: bool = False
+
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
         env_file_encoding="utf-8",
