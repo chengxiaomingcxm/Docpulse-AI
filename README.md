@@ -94,9 +94,13 @@ DocPulse AI is hardened for both public cloud demos and private enterprise deplo
   <img src="docs/screenshots/contract-audit.png" alt="DocPulse AI 2-page MSA contract cross-page jump highlighting, Diff Audit summary, and Approved locked workflow banner" width="100%" />
 </p>
 
-| Intake Hub, Demo Samples & Batch Export | Enterprise ERP Webhook Push & Logs |
+| Intake Hub, Quick Tour, Auto-Classify & Batch Export | Deterministic Financial Math Validation Alert |
 | :---: | :---: |
-| ![Intake Home & Batch Export](docs/screenshots/intake-home.png) | ![Enterprise Webhook Push](docs/screenshots/webhook-push.png) |
+| ![Intake Home & Auto-Classify](docs/screenshots/intake-home.png) | ![Real-Time Financial Math Validation](docs/screenshots/validation-alert.png) |
+
+| HMAC-SHA256 Signed ERP Webhook & 1-Click Retry | Developer REST API & Automation Integration |
+| :---: | :---: |
+| ![HMAC-Signed ERP Webhook Push](docs/screenshots/webhook-push.png) | ![Developer REST API Integration Modal](docs/screenshots/api-integration.png) |
 
 | Visual Custom Schema Template Builder | ROI Quality & Prompt Tuning Dashboard |
 | :---: | :---: |

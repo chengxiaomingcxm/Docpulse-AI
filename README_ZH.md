@@ -94,9 +94,13 @@
   <img src="docs/screenshots/contract-audit.png" alt="2页英文商业合同跨页自动定位、Diff 变更审计与审核入库锁定" width="100%" />
 </p>
 
-| 上传工作台、一键商业样本与批量导出 | ERP Webhook 推送与回执日志 |
+| 15 秒引导、自动分类路由与批量任务中心 | 实时确定性财务勾稽与明细汇总告警 |
 | :---: | :---: |
-| ![首页与批量导出](docs/screenshots/intake-home.png) | ![Webhook 集成推送](docs/screenshots/webhook-push.png) |
+| ![首页、自动分类与快速引导](docs/screenshots/intake-home.png) | ![实时财务勾稽校验告警](docs/screenshots/validation-alert.png) |
+
+| HMAC-SHA256 签名 ERP Webhook 推送与重试 | 开发者 REST API 接入抽屉（cURL / Python / Node） |
+| :---: | :---: |
+| ![HMAC 签名 Webhook 集成推送](docs/screenshots/webhook-push.png) | ![开发者 REST API 接入抽屉](docs/screenshots/api-integration.png) |
 
 | 可视化自定义 Schema 模板编辑器 | ROI 质量、成本与 Prompt 迭代洞察看板 |
 | :---: | :---: |
