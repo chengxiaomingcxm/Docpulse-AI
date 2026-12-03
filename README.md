@@ -269,4 +269,5 @@ docpulse-ai/
 
 Need DocPulse AI tailored to your industry documents (AP invoices, purchase orders, customs declarations, medical claims, ERP/SAP/NetSuite/n8n/Zapier/Feishu connectors, or private VPC deployment)?
 
+- **Portfolio**: [www.chengxiaoming.dev](https://www.chengxiaoming.dev)
 - **Upwork**: [Hire me on Upwork](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)

@@ -271,4 +271,5 @@ docpulse-ai/
 
 如需针对特定行业单据（财务发票/采购订单、报关单、医疗理赔单、ERP/SAP/飞书/钉钉/n8n/Zapier 对接或私有化 VPC 部署）进行定制开发，欢迎联系：
 
+- **个人站**：[www.chengxiaoming.dev](https://www.chengxiaoming.dev)
 - **Upwork**：[在 Upwork 上联系我](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)
