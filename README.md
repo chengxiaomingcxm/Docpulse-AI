@@ -1,6 +1,5 @@
 # DocPulse AI — Enterprise Intelligent Document Processing (IDP) & Human-in-the-Loop Workbench
 
-[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
@@ -8,6 +7,7 @@
 ![AI Engines](https://img.shields.io/badge/AI-Model--Agnostic%20%7C%20Session%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20Local)-8b5cf6)
 ![Security](https://img.shields.io/badge/Security-SSRF%20Guard%20%C2%B7%20HMAC--SHA256%20Webhooks-059669)
 ![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
+[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 
 **DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real enterprise workflows — commercial invoices (with multi-row line items), legal contracts, candidate resumes, logistics waybills, and custom industry documents.
 
@@ -213,17 +213,44 @@ npm run dev
 
 ## Automated Verification Suite
 
+Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
+
+| Job | What it proves |
+| :--- | :--- |
+| **Backend** | `ruff` runtime-error gate → `pytest` (60 cases) → the same suite through `tests/run_all.py`, proving the suite has no pytest-only dependency |
+| **Frontend** | `oxlint` → `vitest` (15 validation-engine cases) → `tsc -b` + production `vite build` |
+
+Run it locally:
+
 ```bash
+# Backend — pytest (recommended)
 cd backend
-pip install pytest
-# macOS / Linux: PYTHONPATH=. python -m pytest -v tests
-# Windows PowerShell:
-$env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest -v tests
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests -q
+
+# Backend — no pytest required (offline / restricted network)
+cd backend
+python tests/run_all.py                          # whole suite
+python tests/run_all.py test_health test_exports  # selected modules only
 ```
 
-The same suite runs automatically on every push and pull request via GitHub Actions (`.github/workflows/ci.yml`), together with the frontend TypeScript check and production build.
+```bash
+# Frontend
+cd frontend
+npm ci
+npm test          # vitest
+npm run build     # tsc -b && vite build
+```
 
-Covers schema CRUD, bilingual PDF rendering & BBox grounding, Line Items table extraction & 3-sheet Excel export, deterministic financial math validation, Auto-Classify routing, async job progress, grounded Ask AI + anti-hallucination abstention, HMAC-SHA256 Webhook signing & retry, and SSRF protection across 9 restricted target vectors.
+Tests are isolated from development data: `tests/support.py` points `DATABASE_URL` at
+`backend/storage/test_docpulse.db`, deletes it on start, and every helper removes the
+documents it created (including rendered page images).
+
+Coverage: schema CRUD, bilingual PDF rendering & BBox grounding, Line Items table extraction &
+3-sheet Excel export, deterministic financial math validation, Auto-Classify routing, async job
+progress, grounded Ask AI + anti-hallucination abstention, HMAC-SHA256 Webhook signing & retry
+(body/header only, never URL query), and SSRF protection across 9 restricted target vectors for
+both Webhook targets and BYOK base URLs.
 
 ---
 
@@ -248,7 +275,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 contracts
 │   │   ├── seed.py              # Built-in templates & validation rules seeder
 │   │   └── main.py              # FastAPI app + single-container SPA hosting
-│   └── tests/                   # End-to-end test suite (Phase 0 – Phase 7)
+│   └── tests/                   # pytest suite (60 cases) + framework-free run_all.py runner
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
@@ -263,17 +290,27 @@ docpulse-ai/
 
 ---
 
-## Limitations
+## Scope & Limitations
 
-Stated plainly, so you can judge fit before deploying:
+Read this before an enterprise evaluation. DocPulse AI is a **self-hosted, single-tenant
+workbench**: it is production-shaped in the parts that matter for document work (BBox grounding,
+deterministic validation, Diff audit trail, HMAC-signed webhooks, SSRF protection) and
+deliberately out of scope in the parts below. These are boundaries, not hidden defects:
 
-- **Self-hosted, single-tenant workbench — not a multi-tenant SaaS.** There is no built-in user login, tenant isolation, or per-user permissions. For team use, deploy it inside your VPC behind an authenticating reverse proxy (Nginx Basic Auth, OAuth2 Proxy, Cloudflare Access, or your OIDC provider).
-- **SQLite storage by default.** Fine for a single team and demo workloads; high-volume production use should move to PostgreSQL.
-- **Async jobs are in-process.** `upload-async` progress lives in the API process memory — run a single worker; progress is lost on restart. A durable queue (Redis / Celery / RQ) is the next step for scale.
-- **No built-in audit log of reviewer identity.** Diff history records what changed, not who changed it (there is no user model yet).
-- **Extraction quality depends on the chosen model.** Zero-key Demo Mode uses built-in samples; real documents require a BYOK or server-side model key.
-
-These are the current scope, not bugs — each can be added per client requirement.
+- **No built-in authentication or multi-tenancy.** Deploy it behind an authenticating reverse
+  proxy (OIDC / Basic Auth / VPN) inside one team's VPC. Anyone who can reach the API can read
+  every stored document.
+- **SQLite is the shipped default.** `DATABASE_URL` accepts PostgreSQL, but the schema bootstrap
+  and migrations have only been exercised against SQLite.
+- **Async execution is in-process.** `/upload-async` schedules work via FastAPI `BackgroundTasks`
+  (step progress `job_stage` / `job_progress` is persisted to the database so `/status` survives
+  multi-worker reads, but an interrupted job will not auto-resume across restarts); wire a real
+  broker (Redis / Celery / RQ) before scaling horizontally.
+- **No OCR fallback for scanned PDFs.** Image-only pages depend on the multimodal model's vision;
+  there is no Tesseract/PaddleOCR path.
+- **File storage is local disk** (`backend/storage`), so the container is not stateless.
+- **BYOK means you bring the model.** No bundled inference; with no key configured the app stays
+  in deterministic Demo Mode.
 
 ---
 

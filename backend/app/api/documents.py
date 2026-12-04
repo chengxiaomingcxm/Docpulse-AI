@@ -56,15 +56,37 @@ ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
 
 # 内存级异步任务分步进度表（rendering -> classifying -> extracting -> validating -> completed/failed）
+# 仅作为同进程内的快速读取缓存；权威进度同时写入 documents.job_stage / job_progress，
+# 因此进程重启或多 worker 部署后 /status 仍然可用。
 _ASYNC_JOB_PROGRESS: dict[str, dict[str, Any]] = {}
 
 
-def _set_job_progress(doc_id: str, stage: str, progress: int, detail: str = "") -> None:
+def _set_job_progress(
+    doc_id: str,
+    stage: str,
+    progress: int,
+    detail: str = "",
+    db: Session | None = None,
+) -> None:
+    """记录异步任务阶段：先更新内存缓存，再（可选）持久化到文档行。
+
+    终态（completed / failed）落库后从内存字典弹出，避免长期运行进程内存无限增长；
+    查询端在终态优先由 doc.status 判定，并支持从数据库 job_stage 回退读取。
+    """
     _ASYNC_JOB_PROGRESS[doc_id] = {
         "stage": stage,
         "progress": progress,
         "detail": detail,
     }
+    if db is None:
+        return
+    doc = db.get(Document, doc_id)
+    if doc is not None:
+        doc.job_stage = stage
+        doc.job_progress = progress
+        db.commit()
+    if stage in ("completed", "failed"):
+        _ASYNC_JOB_PROGRESS.pop(doc_id, None)
 
 
 def _run_async_extraction_job(
@@ -83,7 +105,7 @@ def _run_async_extraction_job(
         if not doc:
             return
 
-        _set_job_progress(doc_id, "rendering", 20, "Rendering high-DPI pages & text layer")
+        _set_job_progress(doc_id, "rendering", 20, "Rendering high-DPI pages & text layer", db=db)
         parsed = parse_and_render_document(doc_id, saved_path, content_type)
         doc.page_count = parsed.page_count
         doc.pages_meta = parsed.pages_meta
@@ -93,7 +115,9 @@ def _run_async_extraction_job(
         template = db.get(Template, doc.template_id)
 
         if is_auto_route:
-            _set_job_progress(doc_id, "classifying", 45, "Auto-classifying document & routing template")
+            _set_job_progress(
+                doc_id, "classifying", 45, "Auto-classifying document & routing template", db=db
+            )
             all_templates = list(
                 db.scalars(
                     select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
@@ -115,10 +139,12 @@ def _run_async_extraction_job(
                 doc.classification_reason = cls_res.reason
                 db.commit()
         else:
-            _set_job_progress(doc_id, "classifying", 45, "Template schema locked")
+            _set_job_progress(doc_id, "classifying", 45, "Template schema locked", db=db)
 
         assert template is not None
-        _set_job_progress(doc_id, "extracting", 72, "Extracting structured fields & BBox grounding")
+        _set_job_progress(
+            doc_id, "extracting", 72, "Extracting structured fields & BBox grounding", db=db
+        )
         extraction_res = extract_document_fields(
             template=template,
             parsed=parsed,
@@ -126,7 +152,9 @@ def _run_async_extraction_job(
             runtime_byok=runtime_byok,
         )
 
-        _set_job_progress(doc_id, "validating", 92, "Running math cross-checks & business rules")
+        _set_job_progress(
+            doc_id, "validating", 92, "Running math cross-checks & business rules", db=db
+        )
         doc.provider = extraction_res.provider
         doc.model_name = extraction_res.model_name
         doc.processing_ms = extraction_res.processing_ms
@@ -137,14 +165,14 @@ def _run_async_extraction_job(
 
         _create_or_update_extraction(db, doc, extraction_res.fields)
         db.commit()
-        _set_job_progress(doc_id, "completed", 100, "Ready for review")
+        _set_job_progress(doc_id, "completed", 100, "Ready for review", db=db)
     except Exception as exc:
         doc = db.get(Document, doc_id)
         if doc:
             doc.status = "failed"
             doc.error_message = str(exc)
             db.commit()
-        _set_job_progress(doc_id, "failed", 100, str(exc))
+        _set_job_progress(doc_id, "failed", 100, str(exc), db=db)
     finally:
         db.close()
 
@@ -482,11 +510,13 @@ async def upload_document_async(
         status="processing",
         provider=provider,
         is_demo_sample=False,
+        job_stage="rendering",
+        job_progress=10,
     )
     db.add(doc)
     db.commit()
 
-    _set_job_progress(doc_id, "rendering", 10, "Queued for processing")
+    _set_job_progress(doc_id, "rendering", 10, "Queued for processing", db=db)
     background_tasks.add_task(
         _run_async_extraction_job,
         doc_id,
@@ -530,6 +560,9 @@ def get_document_job_status(
     elif mem:
         stage = mem["stage"]
         progress = mem["progress"]
+    elif doc.job_stage:
+        # 进程重启 / 多 worker 场景：回退到数据库中的权威进度
+        stage, progress = doc.job_stage, doc.job_progress
     else:
         stage, progress = "extracting", 60
 
@@ -881,6 +914,7 @@ def delete_document(document_id: str, db: Session = Depends(get_db)) -> None:
 
     db.delete(doc)
     db.commit()
+    _ASYNC_JOB_PROGRESS.pop(document_id, None)
 
     if file_path.exists():
         file_path.unlink(missing_ok=True)

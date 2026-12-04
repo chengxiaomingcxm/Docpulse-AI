@@ -55,6 +55,8 @@ def _ensure_sqlite_columns() -> None:
             ("auto_classified", "BOOLEAN NOT NULL DEFAULT 0"),
             ("classification_confidence", "FLOAT"),
             ("classification_reason", "VARCHAR(255)"),
+            ("job_stage", "VARCHAR(32) NOT NULL DEFAULT ''"),
+            ("job_progress", "INTEGER NOT NULL DEFAULT 0"),
         ],
     }
     with engine.begin() as conn:

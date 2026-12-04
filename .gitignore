@@ -3,8 +3,10 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
+.ruff_cache/
 backend/.env
-backend/storage/docpulse.db
+backend/storage/*.db
 backend/storage/uploads/*
 backend/storage/pages/*
 backend/storage/samples/*

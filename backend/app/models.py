@@ -75,6 +75,9 @@ class Document(Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     is_demo_sample: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 异步任务分步进度：落库以便进程重启或多 worker 部署后仍可查询
+    job_stage: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    job_progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # 自动单据类型识别与路由元数据
     auto_classified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     classification_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)

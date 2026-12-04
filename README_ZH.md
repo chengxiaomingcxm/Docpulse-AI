@@ -1,6 +1,5 @@
 # DocPulse AI — 企业级智能文档提取（IDP）与人工校对工作台
 
-[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/前端-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
@@ -8,6 +7,7 @@
 ![AI 引擎](https://img.shields.io/badge/AI-模型无关%20%7C%20会话级%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20私有化)-8b5cf6)
 ![安全防护](https://img.shields.io/badge/安全-SSRF%20防护%20%C2%B7%20HMAC--SHA256%20Webhook-059669)
 ![Docker](https://img.shields.io/badge/部署-单容器一键私有化部署-2496ed)
+[![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 
 **DocPulse AI** 是一套面向企业真实生产场景的 **AI 智能文档处理（IDP）与人工校对（Human-in-the-Loop）全栈工作台**，适用于财务发票（含多行商品明细）、商业合同、候选人简历、跨境物流运单及各类非标行业单据。
 
@@ -215,17 +215,43 @@ npm run dev
 
 ## 自动化测试验收
 
+每次推送 `main` 与每个 Pull Request 都会运行 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)：
+
+| 任务 | 验证内容 |
+| :--- | :--- |
+| **后端** | `ruff` 运行时致命错误门禁 → `pytest`（60 个用例）→ 再用 `tests/run_all.py` 跑一遍，证明套件不依赖 pytest |
+| **前端** | `oxlint` → `vitest`（15 个校验引擎用例）→ `tsc -b` + `vite build` 生产构建 |
+
+本地运行：
+
 ```bash
+# 后端 — 推荐 pytest
 cd backend
-pip install pytest
-# macOS / Linux：PYTHONPATH=. python -m pytest -v tests
-# Windows PowerShell：
-$env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest -v tests
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests -q
+
+# 后端 — 无需 pytest（离线 / 受限网络环境）
+cd backend
+python tests/run_all.py                          # 全部用例
+python tests/run_all.py test_health test_exports  # 只跑指定模块
 ```
 
-每次 push 与 Pull Request 都会由 GitHub Actions（`.github/workflows/ci.yml`）自动运行同一套后端测试，并同时执行前端 TypeScript 类型检查与生产构建。
+```bash
+# 前端
+cd frontend
+npm ci
+npm test          # vitest
+npm run build     # tsc -b && vite build
+```
 
-覆盖模板管理、中英文 PDF 渲染与坐标精修、3 行 Line Items 提取与 3 Sheet Excel 导出、财务勾稽校验红绿切换、Auto-Classify 路由、异步任务 4 步进度、Ask AI 防幻觉溯源、HMAC-SHA256 Webhook 签名/重试，以及 9 类内网/云元数据 SSRF 拦截单测。
+测试与开发数据完全隔离：`tests/support.py` 把 `DATABASE_URL` 指向
+`backend/storage/test_docpulse.db`，启动前删除旧文件，每个用例结束时自动清理自己创建的
+文档（含渲染出的页面图片）。
+
+覆盖范围：模板管理、中英文 PDF 渲染与坐标精修、3 行 Line Items 提取与 3 Sheet Excel 导出、
+财务勾稽校验红绿切换、Auto-Classify 路由、异步任务分步进度、Ask AI 防幻觉溯源、
+HMAC-SHA256 Webhook 签名与重试（仅 Body / Header，绝不走 URL Query），以及 9 类内网/云元数据
+SSRF 目标在 Webhook 与 BYOK Base URL 两条链路上的拦截。
 
 ---
 
@@ -250,7 +276,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 请求响应契约
 │   │   ├── seed.py              # 内置商业模板与业务校验规则初始化
 │   │   └── main.py              # FastAPI 入口与单容器前端 SPA 托管
-│   └── tests/                   # Phase 0 – Phase 7 全链路自动化测试
+│   └── tests/                   # pytest 套件（60 个用例）+ 零依赖 run_all.py 运行器
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
@@ -265,17 +291,21 @@ docpulse-ai/
 
 ---
 
-## 当前限制
+## 适用范围与已知限制
 
-如实列出，方便你在部署前判断是否适配：
+企业评估前请先读这一节。DocPulse AI 的定位是 **self-hosted、单租户（single-tenant）工作台**：
+在"文档处理"真正关键的环节（坐标溯源、确定性校验、Diff 审计、HMAC 签名 Webhook、SSRF 防护）
+是生产级实现，而下列能力**明确不在当前范围内**。这些是边界，不是隐藏缺陷：
 
-- **自托管单租户工作台，而非多租户 SaaS。** 目前不内置用户登录、租户隔离与按人权限。团队使用时，建议部署在内网 / VPC 中，并在前面挂一层带认证的反向代理（Nginx Basic Auth、OAuth2 Proxy、Cloudflare Access 或企业 OIDC / 企微 / 钉钉单点登录）。
-- **默认使用 SQLite 存储。** 适合单团队与演示场景；高并发生产环境建议迁移至 PostgreSQL。
-- **异步任务为进程内实现。** `upload-async` 进度保存在 API 进程内存中，请以单 worker 运行，服务重启后进度会丢失；规模化场景下一步可接入 Redis / Celery / RQ 等持久化队列。
-- **暂未记录审核人身份。** Diff 历史记录“改了什么”，但尚未记录“谁改的”（当前没有用户模型）。
-- **提取质量取决于所选模型。** 零 Key 演示模式使用内置样本；处理真实单据需配置 BYOK 或服务端模型 Key。
-
-以上属于当前的产品范围，而非 Bug——均可按客户需求定制补齐。
+- **无内置认证、无多租户隔离。** 请部署在带认证的反向代理之后（OIDC / Basic Auth / VPN），
+  或在单一团队的 VPC 内使用。任何能访问 API 的人都能读到库里的全部文档。
+- **默认使用 SQLite。** `DATABASE_URL` 可以指向 PostgreSQL，但建表与迁移脚本只在 SQLite 上验证过。
+- **异步任务调度是进程内的。** `/upload-async` 基于 FastAPI `BackgroundTasks` 执行后台解析
+  （阶段与进度 `job_stage` / `job_progress` 已持久化到数据库以支持多 worker / 重启查询，
+  但任务执行本身若在中途遭遇进程重启不会自动断点续跑）；横向扩容前建议接入 Redis / Celery / RQ 等独立任务队列。
+- **扫描件没有 OCR 兜底。** 纯图片页依赖多模态模型的视觉能力，没有 Tesseract / PaddleOCR 链路。
+- **文件存储在本机磁盘**（`backend/storage`），因此容器不是无状态的。
+- **BYOK 意味着模型由你提供。** 不含内置推理；未配置任何 Key 时应用停留在确定性的演示模式。
 
 ---
 
