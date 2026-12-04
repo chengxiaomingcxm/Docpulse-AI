@@ -16,7 +16,7 @@ Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end pro
 > **Auto-Classify Document Routing → Async 4-Step Multimodal Extraction (Flat Fields + Multi-Row Line Items) → Deterministic Math & Business Rule Validation → Collision-Free Visual BBox Grounding → Anti-Hallucination `Ask AI` Q&A → Inline Red/Green Human Diff Review & Locking → 3-Sheet Excel / HMAC-Signed Webhook / REST API → ROI & Prompt Tuning Analytics**
 
 <p align="center">
-  <a href="https://docpulse.chengxiaoming.dev/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key · 15-Sec Guided Tour)</strong></a>
+  <a href="https://docpulse-ai-production.up.railway.app/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key · 15-Sec Guided Tour)</strong></a>
 </p>
 
 <p align="center">
@@ -319,4 +319,4 @@ deliberately out of scope in the parts below. These are boundaries, not hidden d
 Need DocPulse AI tailored to your industry documents (AP invoices, purchase orders, customs declarations, medical claims, ERP/SAP/NetSuite/n8n/Zapier/Feishu connectors, or private VPC deployment)?
 
 - **Portfolio**: [www.chengxiaoming.dev](https://www.chengxiaoming.dev)
-- **Upwork**: [Hire me on Upwork](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)
+- **Email**: [contact@chengxiaoming.dev](mailto:contact@chengxiaoming.dev)

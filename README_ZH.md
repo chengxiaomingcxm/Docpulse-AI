@@ -16,7 +16,7 @@
 > **自动单据分类路由（Auto-Classify） → 异步 4 步多模态提取（扁平字段 + 多行明细表 Line Items） → 确定性财务勾稽与业务规则校验 → 防遮挡原文坐标高亮联动 → 严格防幻觉 `Ask AI` 视觉溯源问答 → 人工红绿 Diff 校对与审核锁定 → 3 Sheet 专业 Excel / HMAC 签名 Webhook / 开发者 REST API → ROI 与 Prompt 迭代观测看板**
 
 <p align="center">
-  <a href="https://docpulse.chengxiaoming.dev/?lang=zh"><strong>🚀 立即在线体验交互式 Demo（免注册 / 免 API Key · 内置 15 秒引导）</strong></a>
+  <a href="https://docpulse-ai-production.up.railway.app/?lang=zh"><strong>🚀 立即在线体验交互式 Demo（免注册 / 免 API Key · 内置 15 秒引导）</strong></a>
 </p>
 
 <p align="center">
@@ -314,4 +314,4 @@ docpulse-ai/
 如需针对特定行业单据（财务发票/采购订单、报关单、医疗理赔单、ERP/SAP/飞书/钉钉/n8n/Zapier 对接或私有化 VPC 部署）进行定制开发，欢迎联系：
 
 - **个人站**：[www.chengxiaoming.dev](https://www.chengxiaoming.dev)
-- **Upwork**：[在 Upwork 上联系我](https://www.upwork.com/freelancers/~01e79ad52fe73d607e)
+- **邮箱**：[contact@chengxiaoming.dev](mailto:contact@chengxiaoming.dev)

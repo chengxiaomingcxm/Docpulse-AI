@@ -21,7 +21,7 @@ export function ApiIntegrationModal({ templates, onClose }: ApiIntegrationModalP
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://docpulse.chengxiaoming.dev';
+      : 'https://docpulse-ai-production.up.railway.app';
 
   const codeSnippet = useMemo(() => {
     if (codeLang === 'curl') {
