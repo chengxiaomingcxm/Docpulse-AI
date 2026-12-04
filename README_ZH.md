@@ -228,8 +228,8 @@ npm run dev
 
 | 任务 | 验证内容 |
 | :--- | :--- |
-| **后端** | `ruff` 运行时致命错误门禁 → `pytest`（60 个用例）→ 再用 `tests/run_all.py` 跑一遍，证明套件不依赖 pytest |
-| **前端** | `oxlint` → `vitest`（15 个校验引擎用例）→ `tsc -b` + `vite build` 生产构建 |
+| **后端** | `ruff` 运行时致命错误门禁 → `pytest`（79 个用例）→ 再用 `tests/run_all.py` 跑一遍，证明套件不依赖 pytest |
+| **前端** | `oxlint` → `vitest`（18 个校验引擎用例）→ `tsc -b` + `vite build` 生产构建 |
 
 本地运行：
 
@@ -285,7 +285,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 请求响应契约
 │   │   ├── seed.py              # 内置商业模板与业务校验规则初始化
 │   │   └── main.py              # FastAPI 入口与单容器前端 SPA 托管
-│   └── tests/                   # pytest 套件（60 个用例）+ 零依赖 run_all.py 运行器
+│   └── tests/                   # pytest 套件（79 个用例）+ 零依赖 run_all.py 运行器
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,

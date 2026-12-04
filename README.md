@@ -226,8 +226,8 @@ Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](./
 
 | Job | What it proves |
 | :--- | :--- |
-| **Backend** | `ruff` runtime-error gate → `pytest` (60 cases) → the same suite through `tests/run_all.py`, proving the suite has no pytest-only dependency |
-| **Frontend** | `oxlint` → `vitest` (15 validation-engine cases) → `tsc -b` + production `vite build` |
+| **Backend** | `ruff` runtime-error gate → `pytest` (79 cases) → the same suite through `tests/run_all.py`, proving the suite has no pytest-only dependency |
+| **Frontend** | `oxlint` → `vitest` (18 validation-engine cases) → `tsc -b` + production `vite build` |
 
 Run it locally:
 
@@ -284,7 +284,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 contracts
 │   │   ├── seed.py              # Built-in templates & validation rules seeder
 │   │   └── main.py              # FastAPI app + single-container SPA hosting
-│   └── tests/                   # pytest suite (60 cases) + framework-free run_all.py runner
+│   └── tests/                   # pytest suite (79 cases) + framework-free run_all.py runner
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
