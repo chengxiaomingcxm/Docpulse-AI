@@ -19,8 +19,37 @@ def test_png_upload_runs_demo_extraction() -> None:
             assert doc["page_count"] == 1
             assert doc["extraction"]["total_fields"] == 10
             assert doc["status"] == "reviewing"
+            # 真实图片在 demo 模式下不得回填模板示例值、假明细行或伪造坐标
+            for field in doc["extraction"]["ai_fields"]:
+                assert field["bbox"] is None
+                if field["field_type"] == "table":
+                    assert field["value"] == []
+                else:
+                    assert field["value"] == ""
+                assert field["confidence"] == 0.0
         finally:
             client.delete(f"/api/documents/{doc['id']}")
+
+
+def test_real_upload_auto_provider_fails_without_configured_model(monkeypatch) -> None:
+    """无可用模型时，真实上传的 auto 模式不得静默回退到 demo 示例值。"""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "openai_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "custom_llm_api_key", "")
+    monkeypatch.setattr(settings, "custom_llm_base_url", "")
+    monkeypatch.setattr(settings, "deepseek_api_key", "")
+
+    with client_session() as client:
+        res = client.post(
+            "/api/documents/upload",
+            files={"file": ("real_invoice.png", png_bytes(), "image/png")},
+            data={"template_id": "tpl_invoice_cn", "provider": "auto"},
+        )
+        assert res.status_code == 422
+        assert "未配置可用的 AI 提取模型" in res.json()["detail"]
 
 
 def test_upload_rejects_unsupported_extension() -> None:

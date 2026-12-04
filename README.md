@@ -38,9 +38,10 @@ Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end pro
 
 ## Core Capabilities
 
-### 1. Multi-Row Line Items (`table`) & Deterministic Business Validation
+### 1. Multi-Row Line Items (`table`), Strict Amount Parsing & Review Exception Checklist
 - **Flat + Nested Table Extraction**: Supports both scalar header fields and **multi-row `table` line items** (`description`, `qty`, `unit_price`, `amount`) with inline cell editing, add/delete rows, Diff tracking, and **row-level visual BBox highlighting** on the original document.
-- **AI Extraction + Deterministic Rule Guardrails**: Built-in dual-side validation engine (`backend/app/services/validator.py` + `frontend/src/lib/validator.ts`) supports `math_sum`, `table_sum`, `date_order`, and `regex` rules. Math discrepancies (e.g. `Subtotal + Tax ≠ Total`, showing exact delta `+60.00`) trigger instant red alerts and flip green in real time the moment a reviewer fixes the value.
+- **Strict Amount Parsing & Deterministic Rule Guardrails**: Dual-side validation engine (`backend/app/services/validator.py` + `frontend/src/lib/validator.ts`) supports `math_sum`, `table_sum`, `date_order`, and `regex` rules, accurately parsing accounting parentheses negatives (`(20.00)`), US/CN thousands (`1,234.56`), and European decimals (`1.234,56`). Missing or malformed line-item amounts are never silently skipped — errors pinpoint the exact row and cell (`missing_value` / `invalid_format` / `sum_mismatch`).
+- **Actionable Review Exception Checklist**: Consolidates validation failures, missing/undetected fields, and low-confidence items into one top-of-panel checklist — clicking **`Locate`** jumps straight to the target field or table cell and highlights the source region on the canvas.
 
 ### 2. Auto-Classify Routing & Async 4-Step Pipeline
 - **Auto-Classify & Template Routing (`template_id="auto"`)**: Drop mixed batches of invoices, contracts, and resumes without manually picking templates. Uses fast LLM classification when a key is active, with a bilingual weighted heuristic classifier fallback in zero-key mode, displaying `Auto-Routed` confidence badges in the queue and workbench.
@@ -60,9 +61,11 @@ Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end pro
 - **Private / Self-Hosted Ready**: Connect local **Ollama / vLLM** or **Azure OpenAI** via `CUSTOM_LLM_BASE_URL` for zero external data egress (GDPR / HIPAA friendly).
 - **Zero-Key Bilingual Commercial Demo**: Includes a dismissible **15-second guided tour** and auto-generated English & Chinese commercial samples (3-row SaaS Invoice, 2-page MSA Contract, Tech Resume).
 
-### 6. Human-in-the-Loop Diff Review, 3-Sheet Excel & Developer API Integration
-- **Inline Diff Audit & Shortcuts**: Live red-strikethrough (`AI Original`) → green (`Human Fix`) diffs, single-field revert, dedicated **Diff Audit** tab, approval locking/reopening, and shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft).
-- **3-Sheet Styled Excel Export**: Multi-select batch export to `.xlsx` (**Sheet 1:** `Extracted_Data`, **Sheet 2:** `Diff_Audit_Trail`, **Sheet 3:** `Line_Items`), UTF-8 BOM `.csv`, and structured `.json`.
+### 6. Human-in-the-Loop Approval Gate, Approved vs. Draft Excel Export & Developer API
+- **Server-Enforced Approval & Lock Gate**: `PATCH /api/documents/{id}/review` re-runs deterministic validation on final fields before approving (blocking approval with `422` if error-level checks fail), and locks approved documents (`409` on edits/resets until explicitly reopened).
+- **Inline Diff Audit & Shortcuts**: Live red-strikethrough (`AI Original`) → green (`Human Fix`) diffs, single-field revert, dedicated **Diff Audit** tab, 1-click **`Export Approved Excel`** on the locked banner, and shortcuts (`Alt+↓` Next Flagged, `Ctrl+Enter` Confirm & Next, `Ctrl+S` Save Draft).
+- **Approved vs. Draft 3-Sheet Excel Export**: `POST /api/exports/download` defaults to approved-only formal delivery (`409` if unapproved drafts are included unless `allow_draft=true` is explicitly passed), clearly tagging filenames, `X-DocPulse-Export-Scope` headers, and the `Delivery State` column across `.xlsx` (**Sheet 1:** `Extracted_Data`, **Sheet 2:** `Diff_Audit_Trail`, **Sheet 3:** `Line_Items`), UTF-8 BOM `.csv`, and `.json`.
+- **No Fake Example Fallback on Real Uploads**: Real file uploads with `provider="auto"` require a configured server or BYOK model instead of silently falling back to sample data; unmatched fields remain explicitly empty (`Not detected`, `bbox: null`) rather than injecting template examples or synthetic coordinates.
 - **Developer REST API Modal & Production Webhooks**:
   - Click **`API`** in the header to copy ready-to-run `cURL`, `Python`, `Node.js`, and **HMAC-SHA256 verification** code for any template (or `auto`).
   - Webhook delivery includes `X-DocPulse-Timestamp` + `X-DocPulse-Signature` (`t=<ts>,v1=<hmac_sha256>`), custom signing secret, simulated/live push, delivery logs, and **1-click retry**.
@@ -95,9 +98,9 @@ DocPulse AI is hardened for both public cloud demos and private enterprise deplo
   <img src="docs/screenshots/contract-audit.png" alt="DocPulse AI 2-page MSA contract cross-page jump highlighting, Diff Audit summary, and Approved locked workflow banner" width="100%" />
 </p>
 
-| Intake Hub, Quick Tour, Auto-Classify & Batch Export | Deterministic Financial Math Validation Alert |
+| Intake Hub, Quick Tour, Auto-Classify & Batch Export | Exception Checklist & Server-Enforced Approval Gate |
 | :---: | :---: |
-| ![Intake Home & Auto-Classify](docs/screenshots/intake-home.png) | ![Real-Time Financial Math Validation](docs/screenshots/validation-alert.png) |
+| ![Intake Home & Auto-Classify](docs/screenshots/intake-home.png) | ![Review Exception Checklist & Approval Gate](docs/screenshots/validation-alert.png) |
 
 | HMAC-SHA256 Signed ERP Webhook & 1-Click Retry | Developer REST API & Automation Integration |
 | :---: | :---: |

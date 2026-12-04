@@ -25,14 +25,48 @@ def prepared_pair(client) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         yield invoice, resume
 
 
-def test_xlsx_export_contains_three_sheets() -> None:
+def test_export_blocks_unapproved_documents_by_default() -> None:
+    """默认正式导出禁止混入未批准文档，防止草稿误交付。"""
     with client_session() as client, prepared_pair(client) as (invoice, resume):
         res = client.post(
             "/api/exports/download",
             json={"document_ids": [invoice["id"], resume["id"]], "format": "xlsx"},
         )
 
+        assert res.status_code == 409
+        assert "尚未批准" in res.json()["detail"]
+
+
+def test_approved_only_xlsx_export_marks_approved_scope() -> None:
+    with client_session() as client, prepared_pair(client) as (invoice, _resume):
+        res = client.post(
+            "/api/exports/download",
+            json={"document_ids": [invoice["id"]], "format": "xlsx"},
+        )
+
         assert res.status_code == 200
+        assert res.headers.get("X-DocPulse-Export-Scope") == "approved"
+        assert "docpulse_approved_export_" in (res.headers.get("Content-Disposition") or "")
+        workbook = load_workbook(BytesIO(res.content))
+        assert workbook.sheetnames == ["Extracted_Data", "Diff_Audit_Trail", "Line_Items"]
+        assert workbook["Extracted_Data"].max_row == 2
+        assert workbook["Extracted_Data"]["E2"].value == "Approved"
+
+
+def test_xlsx_export_contains_three_sheets() -> None:
+    with client_session() as client, prepared_pair(client) as (invoice, resume):
+        res = client.post(
+            "/api/exports/download",
+            json={
+                "document_ids": [invoice["id"], resume["id"]],
+                "format": "xlsx",
+                "allow_draft": True,
+            },
+        )
+
+        assert res.status_code == 200
+        assert res.headers.get("X-DocPulse-Export-Scope") == "draft"
+        assert "docpulse_draft_export_" in (res.headers.get("Content-Disposition") or "")
         workbook = load_workbook(BytesIO(res.content))
         assert workbook.sheetnames == ["Extracted_Data", "Diff_Audit_Trail", "Line_Items"]
         assert workbook["Extracted_Data"].max_row == 3  # 1 表头 + 2 文档
@@ -44,7 +78,11 @@ def test_csv_export_is_utf8_bom_encoded() -> None:
     with client_session() as client, prepared_pair(client) as (invoice, resume):
         res = client.post(
             "/api/exports/download",
-            json={"document_ids": [invoice["id"], resume["id"]], "format": "csv"},
+            json={
+                "document_ids": [invoice["id"], resume["id"]],
+                "format": "csv",
+                "allow_draft": True,
+            },
         )
 
         assert res.status_code == 200
@@ -55,12 +93,18 @@ def test_json_export_reports_document_count() -> None:
     with client_session() as client, prepared_pair(client) as (invoice, resume):
         res = client.post(
             "/api/exports/download",
-            json={"document_ids": [invoice["id"], resume["id"]], "format": "json"},
+            json={
+                "document_ids": [invoice["id"], resume["id"]],
+                "format": "json",
+                "allow_draft": True,
+            },
         )
 
         assert res.status_code == 200
         body = res.json()
         assert body["count"] == 2
+        assert body["export_scope"] == "draft"
+        assert body["contains_unapproved_drafts"] is True
         assert len(body["documents"]) == 2
 
 

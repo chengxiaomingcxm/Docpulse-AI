@@ -38,9 +38,10 @@
 
 ## 核心功能亮点
 
-### 1. 多行明细表（`table` / Line Items）与确定性业务规则校验
+### 1. 多行明细表（`table` / Line Items）、严格金额解析与异常清单
 - **扁平字段 + 嵌套明细表提取**：同时支持表头扁平字段与**多行商品/费用明细表**（`description` / `qty` / `unit_price` / `amount`），工作台右侧支持单元格内联编辑、增删行、Diff 对比，以及**点击任意明细行联动脉冲高亮左侧对应原文行 BBox**。
-- **AI 概率提取 + 确定性规则兜底**：前后端双端实时校验引擎（`backend/app/services/validator.py` + `frontend/src/lib/validator.ts`）支持 `math_sum`（财务求和勾稽）、`table_sum`（明细行汇总校验）、`date_order`（日期逻辑）与 `regex`（格式校验）。账目不平时立刻标红并指出精确差额（如 `+20.00` / `+60.00`），人工修正后**无需保存即可毫秒级变绿通过**。
+- **严格金额解析与行级校验兜底**：前后端双端实时校验引擎（`backend/app/services/validator.py` + `frontend/src/lib/validator.ts`）支持 `math_sum`、`table_sum`、`date_order` 与 `regex`，正确解析会计括号负数（`(20.00)`）、美式/中式千分位（`1,234.56`）与欧陆小数（`1.234,56`）。明细行缺失或格式无效（如「待确认」）绝不静默跳过，直接定位到具体行与单元格并区分「金额缺失 / 格式无效 / 合计不一致」。
+- **可逐项处理的异常清单**：将勾稽异常、缺失/未识别字段与低置信度项汇总到审核面板顶部，点击 **`定位`** 一键跳转至对应字段或明细单元格并高亮左侧原文。
 
 ### 2. 自动单据分类路由（Auto-Classify）与异步 4 步进度流
 - **自动识别单据类型并路由模板（`template_id="auto"`）**：混合上传发票、合同、简历时无需人工逐一选择模板；配置真实模型时自动走快速 LLM 分类，零 Key 演示模式下走多语言加权特征打分器，并在批量队列、任务列表和工作台顶部展示 `自动路由` 置信度徽章。
@@ -60,9 +61,11 @@
 - **私有化与合规部署**：通过 `CUSTOM_LLM_BASE_URL` 即插即用接入内网 **Ollama / vLLM** 或 **Azure OpenAI**，确保敏感财务与法务单据数据不出内网。
 - **免 Key 商业演示与 15 秒引导**：内置可关闭的 3 步快速指引条，一键生成中英文高仿真 3 行明细发票、2 页商业合同与技术简历 PDF。
 
-### 6. 人工 Diff 审核闭环、3 Sheet Excel 导出与开发者 API 集成
-- **红绿 Diff 与高频效率快捷键**：实时展示红底删除线（AI 原值）→ 绿底高亮（人工修正），支持单字段一键还原、审核锁定/解锁及快捷键（`Alt+↓` 下一待复核、`Ctrl+Enter` 确认并跳转、`Ctrl+S` 保存草稿）。
-- **3 Sheet 商业级 Excel 导出**：支持批量勾选导出 `.xlsx`（**Sheet 1：** `Extracted_Data` 主表、**Sheet 2：** `Diff_Audit_Trail` 人工审计日志、**Sheet 3：** `Line_Items` 商品明细表）、防乱码 UTF-8 BOM `.csv` 与 `.json`。
+### 6. 服务端审核门槛、正式/草稿导出分离与开发者 API 集成
+- **服务端审核与锁定门槛**：`PATCH /api/documents/{id}/review` 在批准时按最终字段重跑确定性业务校验，存在阻断异常返回 `422` 拒绝批准；文档批准锁定后禁止直接修改或重置（返回 `409`），必须先执行 `reopen` 解锁。
+- **红绿 Diff 与一键交付**：实时展示红底删除线（AI 原值）→ 绿底高亮（人工修正），支持单字段一键还原、快捷键（`Alt+↓` / `Ctrl+Enter` / `Ctrl+S`），批准后在顶部绿色锁定横幅直接提供**「导出已批准 Excel」**主按钮。
+- **正式导出与草稿导出分离**：`POST /api/exports/download` 默认仅允许正式导出已批准文档（含未批准草稿返回 `409`），显式传 `allow_draft=true` 时才导出草稿，并在文件名、`X-DocPulse-Export-Scope` 响应头以及 Excel/CSV `Delivery State` 列中明确区分，支持 3 Sheet `.xlsx`（`Extracted_Data` / `Diff_Audit_Trail` / `Line_Items`）、UTF-8 BOM `.csv` 与 `.json`。
+- **真实上传禁止回退示例值与假坐标**：真实文件在 `provider="auto"` 且无可用模型时明确报错提示配置模型或 BYOK，绝不静默降级为示例数据；未提取到的字段统一标记为「未识别」（空值、`bbox: null`），避免污染审核结果。
 - **开发者 REST API 抽屉 & 生产级 Webhook**：
   - 点击顶部 **`API`** 按钮，按任意模板（含 `auto`）一键复制 `cURL`、`Python`、`Node.js` 及 **HMAC-SHA256 验签** 示例代码，快速对接 ERP / n8n / Make / Zapier。
   - Webhook 推送附带 `X-DocPulse-Timestamp` 与 `X-DocPulse-Signature`（`t=<ts>,v1=<hmac_sha256>`）签名头，支持自定义 Signing Secret、模拟/真实投递、日志审计与**一键重试**。
@@ -95,9 +98,9 @@
   <img src="docs/screenshots/contract-audit.png" alt="2页英文商业合同跨页自动定位、Diff 变更审计与审核入库锁定" width="100%" />
 </p>
 
-| 15 秒引导、自动分类路由与批量任务中心 | 实时确定性财务勾稽与明细汇总告警 |
+| 15 秒引导、自动分类路由与批量任务中心 | 待处理异常清单与服务端批准门槛 |
 | :---: | :---: |
-| ![首页、自动分类与快速引导](docs/screenshots/intake-home.png) | ![实时财务勾稽校验告警](docs/screenshots/validation-alert.png) |
+| ![首页、自动分类与快速引导](docs/screenshots/intake-home.png) | ![待处理异常清单与批准门槛](docs/screenshots/validation-alert.png) |
 
 | HMAC-SHA256 签名 ERP Webhook 推送与重试 | 开发者 REST API 接入抽屉（cURL / Python / Node） |
 | :---: | :---: |

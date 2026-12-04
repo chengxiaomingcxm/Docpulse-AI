@@ -126,6 +126,8 @@ class ValidationResultItem(BaseModel):
     severity: str = "error"
     involved_keys: list[str] = Field(default_factory=list)
     delta: str | None = None
+    issue_code: str | None = None
+    row_issues: list[dict[str, Any]] = Field(default_factory=list)
     message_zh: str
     message_en: str
 

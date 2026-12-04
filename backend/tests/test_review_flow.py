@@ -107,3 +107,47 @@ def test_invalid_review_action_is_rejected() -> None:
         )
 
         assert res.status_code == 422
+
+
+def test_approve_is_blocked_when_validation_errors_remain() -> None:
+    """内置发票样本默认税额为 788.00（勾稽异常），未修正前服务端必须拒绝批准。"""
+    with client_session() as client, demo_document(client, "invoice") as doc:
+        res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(doc, action="approve"),
+        )
+
+        assert res.status_code == 422
+        assert "无法批准" in res.json()["detail"]
+
+
+def test_approved_document_cannot_be_edited_or_reset_before_reopen() -> None:
+    """已批准文档处于锁定状态，未 reopen 前禁止保存修改、重复批准或重置。"""
+    with client_session() as client, demo_document(client, "invoice") as doc:
+        approve_res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(doc, {"tax_amount": "768.00"}, action="approve"),
+        )
+        assert approve_res.status_code == 200, approve_res.text
+
+        save_res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(doc, {"tax_amount": "700.00"}, action="save_draft"),
+        )
+        assert save_res.status_code == 409
+        assert "解锁" in save_res.json()["detail"]
+
+        reset_res = client.post(f"/api/documents/{doc['id']}/reset-review")
+        assert reset_res.status_code == 409
+
+        reopen_res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json={"fields": [], "action": "reopen", "reviewer_note": "解锁复核"},
+        )
+        assert reopen_res.status_code == 200
+
+        after_reopen = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(doc, {"tax_amount": "768.00"}, action="save_draft"),
+        )
+        assert after_reopen.status_code == 200

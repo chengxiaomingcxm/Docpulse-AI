@@ -36,6 +36,10 @@ class ExportDownloadRequest(BaseModel):
     document_ids: list[str] = Field(..., min_length=1)
     format: Literal["xlsx", "csv", "json"] = "xlsx"
     include_audit: bool = True
+    allow_draft: bool = Field(
+        default=False,
+        description="是否允许导出未批准的草稿文档；默认仅允许正式导出已批准文档",
+    )
 
 
 class WebhookPushRequest(BaseModel):
@@ -98,6 +102,7 @@ def _build_document_payload(doc: Document) -> dict[str, Any]:
         "template_id": doc.template_id,
         "template_name": doc.template.name if doc.template else doc.template_id,
         "status": doc.status,
+        "delivery_state": "approved" if doc.status == "approved" else "draft",
         "provider": doc.provider,
         "model_name": doc.model_name,
         "page_count": doc.page_count,
@@ -174,13 +179,33 @@ def export_documents(
     payload: ExportDownloadRequest,
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    """单份或批量导出提取结果为 Excel (.xlsx) / CSV / JSON 文件。"""
+    """单份或批量导出提取结果为 Excel (.xlsx) / CSV / JSON 文件。
+
+    默认仅允许导出已批准（approved）文档作为正式交付；
+    若需导出未批准草稿，必须显式传 allow_draft=True，并在文件名、响应头与数据内容中明确标记草稿状态。
+    """
     docs = _load_documents_for_export(db, payload.document_ids)
+    unapproved_docs = [doc for doc in docs if doc.status != "approved"]
+    if unapproved_docs and not payload.allow_draft:
+        names = "、".join(doc.filename for doc in unapproved_docs[:3])
+        extra = f" 等 {len(unapproved_docs)} 份文档" if len(unapproved_docs) > 3 else ""
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"正式导出仅支持已批准文档，以下文档尚未批准：{names}{extra}。"
+                "请先完成审核批准，或显式选择「导出草稿」(allow_draft=true)。"
+            ),
+        )
+
+    export_scope = "draft" if unapproved_docs else "approved"
+    file_prefix = "docpulse_draft_export" if export_scope == "draft" else "docpulse_approved_export"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     if payload.format == "json":
         body = {
             "exported_at": datetime.now(timezone.utc).isoformat(),
+            "export_scope": export_scope,
+            "contains_unapproved_drafts": bool(unapproved_docs),
             "count": len(docs),
             "documents": [_build_document_payload(doc) for doc in docs],
         }
@@ -189,7 +214,8 @@ def export_documents(
             io.BytesIO(raw),
             media_type="application/json; charset=utf-8",
             headers={
-                "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.json"'
+                "Content-Disposition": f'attachment; filename="{file_prefix}_{timestamp}.json"',
+                "X-DocPulse-Export-Scope": export_scope,
             },
         )
 
@@ -203,6 +229,7 @@ def export_documents(
             "Filename",
             "Template",
             "Status",
+            "Delivery State",
             "AI Accuracy (%)",
             "Human Edits",
             *[f"{label} ({key})" for key, label in field_cols],
@@ -217,12 +244,14 @@ def export_documents(
                 for item in ((ext.reviewed_fields if ext else []) or [])
             }
             acc_pct = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+            delivery_state = "Approved" if doc.status == "approved" else "Draft (Unapproved)"
             writer.writerow(
                 [
                     doc.id,
                     doc.filename,
                     doc.template.name if doc.template else doc.template_id,
                     doc.status,
+                    delivery_state,
                     acc_pct,
                     ext.modified_fields_count if ext else 0,
                     *[
@@ -239,11 +268,12 @@ def export_documents(
             io.BytesIO(raw_bytes),
             media_type="text/csv; charset=utf-8",
             headers={
-                "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.csv"'
+                "Content-Disposition": f'attachment; filename="{file_prefix}_{timestamp}.csv"',
+                "X-DocPulse-Export-Scope": export_scope,
             },
         )
 
-    # Excel (.xlsx)：专业商业级双 Sheet 导出（结构化数据表 + 人工 Diff 审计表）
+    # Excel (.xlsx)：专业商业级多 Sheet 导出（结构化数据表 + 人工 Diff 审计表 + 明细行表）
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -258,6 +288,7 @@ def export_documents(
         "Filename",
         "Template",
         "Status",
+        "Delivery State",
         "Engine",
         "AI Accuracy",
         "Human Edits",
@@ -280,11 +311,13 @@ def export_documents(
             for item in ((ext.reviewed_fields if ext else []) or [])
         }
         acc_str = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+        delivery_state = "Approved" if doc.status == "approved" else "Draft (Unapproved)"
         row_values = [
             doc.id,
             doc.filename,
             doc.template.name if doc.template else doc.template_id,
             doc.status,
+            delivery_state,
             doc.provider,
             acc_str,
             ext.modified_fields_count if ext else 0,
@@ -394,7 +427,8 @@ def export_documents(
         out_stream,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
-            "Content-Disposition": f'attachment; filename="docpulse_export_{timestamp}.xlsx"'
+            "Content-Disposition": f'attachment; filename="{file_prefix}_{timestamp}.xlsx"',
+            "X-DocPulse-Export-Scope": export_scope,
         },
     )
 

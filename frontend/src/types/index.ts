@@ -42,6 +42,7 @@ export interface ValidationRule {
   name_zh?: string;
   name_en?: string;
   severity?: 'error' | 'warning';
+  number_format?: 'auto' | 'us' | 'eu';
   left_keys?: string[];
   right_key?: string;
   table_key?: string;
@@ -54,6 +55,13 @@ export interface ValidationRule {
   tolerance?: number;
 }
 
+export interface ValidationRowIssue {
+  row_index: number;
+  column_key: string;
+  reason: 'missing' | 'invalid';
+  raw_value: string;
+}
+
 export interface ValidationResultItem {
   rule_id: string;
   type: string;
@@ -63,6 +71,8 @@ export interface ValidationResultItem {
   severity: 'error' | 'warning' | string;
   involved_keys: string[];
   delta: string | null;
+  issue_code?: string | null;
+  row_issues?: ValidationRowIssue[];
   message_zh: string;
   message_en: string;
 }

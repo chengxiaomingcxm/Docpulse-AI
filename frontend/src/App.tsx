@@ -319,14 +319,21 @@ function App() {
 
   const handleExportDocuments = async (
     documentIds: string[],
-    format: ExportFormat
+    format: ExportFormat,
+    allowDraft = false
   ) => {
     if (documentIds.length === 0) return;
     setExporting(true);
     setErrorMessage(null);
     try {
-      await api.downloadExport(documentIds, format, true);
-      showToast(t('toastExportDone'));
+      await api.downloadExport(documentIds, format, true, allowDraft);
+      showToast(
+        allowDraft
+          ? locale === 'zh'
+            ? '已导出草稿文件（未批准）'
+            : 'Draft export downloaded (unapproved)'
+          : t('toastExportDone')
+      );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : t('errExportFailed'));
     } finally {
@@ -484,7 +491,9 @@ function App() {
           onReExtract={handleReExtract}
           onSubmitReview={handleSubmitReview}
           onResetReview={handleResetReview}
-          onExportDocument={(fmt) => handleExportDocuments([activeDoc.id], fmt)}
+          onExportDocument={(fmt, allowDraft) =>
+            handleExportDocuments([activeDoc.id], fmt, allowDraft)
+          }
           onWebhookDelivered={() => {
             showToast(t('toastWebhookSent'));
             void loadWorkspaceData();

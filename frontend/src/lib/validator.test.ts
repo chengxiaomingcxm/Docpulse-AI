@@ -85,10 +85,28 @@ describe('math_sum', () => {
     expect(loose.passed).toBe(true);
   });
 
-  it('skips the rule when a value cannot be parsed', () => {
-    const fields = [field('subtotal', 'N/A'), field('tax_amount', '240.00'), field('total_amount', '1240.00')];
+  it('fails with invalid_format when a value cannot be parsed', () => {
+    const fields = [
+      field('subtotal', 'N/A'),
+      field('tax_amount', '240.00'),
+      field('total_amount', '1240.00'),
+    ];
 
-    expect(evaluateValidationRules([mathRule], fields)).toEqual([]);
+    const [result] = evaluateValidationRules([mathRule], fields);
+    expect(result.passed).toBe(false);
+    expect(result.issue_code).toBe('invalid_format');
+    expect(result.message_en).toContain('invalid amount format');
+  });
+
+  it('parses accounting parentheses negatives and European decimals', () => {
+    const fields = [
+      field('subtotal', '(1.000,00)'),
+      field('tax_amount', '(60,00)'),
+      field('total_amount', '-1.060,00'),
+    ];
+
+    const [result] = evaluateValidationRules([mathRule], fields);
+    expect(result.passed).toBe(true);
   });
 });
 
@@ -118,6 +136,39 @@ describe('table_sum', () => {
 
     expect(result.passed).toBe(false);
     expect(result.delta).toBe('-0.50');
+    expect(result.issue_code).toBe('sum_mismatch');
+  });
+
+  it('fails and pinpoints row when a line item amount is missing', () => {
+    const fields = [
+      field('line_items', [{ amount: '100.00' }, { amount: '' }]),
+      field('subtotal', '100.00'),
+    ];
+
+    const [result] = evaluateValidationRules([rule], fields);
+
+    expect(result.passed).toBe(false);
+    expect(result.issue_code).toBe('missing_value');
+    expect(result.message_zh).toContain('第 2 行');
+    expect(result.row_issues).toEqual([
+      { row_index: 2, column_key: 'amount', reason: 'missing', raw_value: '' },
+    ]);
+  });
+
+  it('fails and pinpoints row when a line item amount is invalid text', () => {
+    const fields = [
+      field('line_items', [{ amount: '100.00' }, { amount: '待确认' }]),
+      field('subtotal', '100.00'),
+    ];
+
+    const [result] = evaluateValidationRules([rule], fields);
+
+    expect(result.passed).toBe(false);
+    expect(result.issue_code).toBe('invalid_format');
+    expect(result.message_zh).toContain('第 2 行');
+    expect(result.row_issues).toEqual([
+      { row_index: 2, column_key: 'amount', reason: 'invalid', raw_value: '待确认' },
+    ]);
   });
 });
 

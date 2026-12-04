@@ -62,8 +62,19 @@ interface WorkbenchViewProps {
     reviewer_note: string;
   }) => Promise<void>;
   onResetReview: () => Promise<void>;
-  onExportDocument: (format: ExportFormat) => Promise<void>;
+  onExportDocument: (format: ExportFormat, allowDraft?: boolean) => Promise<void>;
   onWebhookDelivered: () => void;
+}
+
+interface ReviewExceptionItem {
+  id: string;
+  category: 'validation' | 'missing' | 'low_conf';
+  severity: 'error' | 'warning';
+  fieldKey: string;
+  rowIndex?: number;
+  columnKey?: string;
+  title: string;
+  detail: string;
 }
 
 const LOW_CONF_THRESHOLD = 0.8;
@@ -147,6 +158,7 @@ export function WorkbenchView({
 
   const fieldRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const inputRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
+  const tableCellRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const isLocked = document.status === 'approved';
 
@@ -192,6 +204,11 @@ export function WorkbenchView({
     [liveValidations]
   );
 
+  const blockingValidations = useMemo(
+    () => failedValidations.filter((v) => (v.severity || 'error') === 'error'),
+    [failedValidations]
+  );
+
   const validationErrorKeys = useMemo(() => {
     const set = new Set<string>();
     for (const v of failedValidations) {
@@ -199,6 +216,126 @@ export function WorkbenchView({
     }
     return set;
   }, [failedValidations]);
+
+  // 明细表单元格级异常映射：key = `${tableFieldKey}:${rowIndex}:${columnKey}`
+  const tableCellIssuesMap = useMemo(() => {
+    const map: Record<string, 'missing' | 'invalid'> = {};
+    for (const v of failedValidations) {
+      if (v.type !== 'table_sum' || !v.row_issues?.length) continue;
+      const tableKey = v.involved_keys[0];
+      if (!tableKey) continue;
+      for (const ri of v.row_issues) {
+        map[`${tableKey}:${ri.row_index}:${ri.column_key}`] = ri.reason;
+      }
+    }
+    return map;
+  }, [failedValidations]);
+
+  const schemaMap = useMemo(() => {
+    const map: Record<
+      string,
+      { required?: boolean; description?: string; columns?: TableColumnDef[] }
+    > = {};
+    for (const item of document.template?.fields_schema ?? []) {
+      map[item.key] = {
+        required: item.required,
+        description: item.description,
+        columns: item.columns,
+      };
+    }
+    return map;
+  }, [document.template]);
+
+  // 统一可逐项处理的异常清单：汇总校验异常（含具体明细行）、缺失/未识别字段、低置信度待确认字段
+  const exceptionItems = useMemo<ReviewExceptionItem[]>(() => {
+    const items: ReviewExceptionItem[] = [];
+
+    // 1. 业务规则与财务勾稽异常（最高优先级）
+    for (const vr of failedValidations) {
+      const targetKey = vr.involved_keys[0] ?? liveFields[0]?.key ?? '';
+      if (vr.type === 'table_sum' && vr.row_issues && vr.row_issues.length > 0) {
+        for (const ri of vr.row_issues) {
+          const reasonZh =
+            ri.reason === 'missing'
+              ? `第 ${ri.row_index} 行金额缺失`
+              : `第 ${ri.row_index} 行格式无效（"${ri.raw_value}"）`;
+          const reasonEn =
+            ri.reason === 'missing'
+              ? `Row ${ri.row_index} amount missing`
+              : `Row ${ri.row_index} invalid format ("${ri.raw_value}")`;
+          items.push({
+            id: `val:${vr.rule_id}:r${ri.row_index}:${ri.column_key}`,
+            category: 'validation',
+            severity: vr.severity === 'warning' ? 'warning' : 'error',
+            fieldKey: targetKey,
+            rowIndex: ri.row_index,
+            columnKey: ri.column_key,
+            title: locale === 'zh' ? `${vr.name_zh} · 第 ${ri.row_index} 行` : `${vr.name_en} · Row ${ri.row_index}`,
+            detail: locale === 'zh' ? reasonZh : reasonEn,
+          });
+        }
+      } else {
+        items.push({
+          id: `val:${vr.rule_id}`,
+          category: 'validation',
+          severity: vr.severity === 'warning' ? 'warning' : 'error',
+          fieldKey: targetKey,
+          title: locale === 'zh' ? vr.name_zh : vr.name_en,
+          detail: locale === 'zh' ? vr.message_zh : vr.message_en,
+        });
+      }
+    }
+
+    // 2. 缺失或未识别字段（空值必填字段，或无模型提取到的空字段）
+    const missingFieldKeys = new Set<string>();
+    for (const f of liveFields) {
+      const isEmpty = Array.isArray(f.value)
+        ? f.value.length === 0
+        : String(f.value ?? '').trim() === '';
+      const isUnrecognized = isEmpty && f.confidence === 0;
+      const isMissingRequired = isEmpty && Boolean(schemaMap[f.key]?.required);
+      if ((isUnrecognized || isMissingRequired) && !f.reviewed) {
+        missingFieldKeys.add(f.key);
+        const label = localizeFieldLabel(f.key, f.label);
+        items.push({
+          id: `missing:${f.key}`,
+          category: 'missing',
+          severity: isMissingRequired ? 'error' : 'warning',
+          fieldKey: f.key,
+          title: label,
+          detail:
+            locale === 'zh'
+              ? isUnrecognized
+                ? '未识别到该字段，请对照左侧原文补录'
+                : '必填字段为空，请补充后确认'
+              : isUnrecognized
+                ? 'Not detected — please enter from source document'
+                : 'Required field is empty',
+        });
+      }
+    }
+
+    // 3. 低置信度待确认字段
+    for (const f of liveFields) {
+      if (f.confidence < LOW_CONF_THRESHOLD && !f.reviewed && !missingFieldKeys.has(f.key)) {
+        const label = localizeFieldLabel(f.key, f.label);
+        const pct = Math.round(f.confidence * 100);
+        items.push({
+          id: `low:${f.key}`,
+          category: 'low_conf',
+          severity: 'warning',
+          fieldKey: f.key,
+          title: label,
+          detail:
+            locale === 'zh'
+              ? `识别置信度 ${pct}%（当前值：${toStr(f.value) || '空'}），点击核对原文`
+              : `Low confidence ${pct}% (value: ${toStr(f.value) || 'empty'}) — click to verify`,
+        });
+      }
+    }
+
+    return items;
+  }, [failedValidations, liveFields, schemaMap, locale, localizeFieldLabel]);
 
   const liveDiffs = useMemo(() => {
     return liveFields
@@ -273,6 +410,60 @@ export function WorkbenchView({
     setActiveCitation(citation);
     setCitationNonce((n) => n + 1);
   }, []);
+
+  // 点击异常清单中的任意条目：跳到对应字段（或明细表的具体行与单元格）并高亮左侧原文
+  const handleFocusException = useCallback(
+    (item: ReviewExceptionItem) => {
+      setRightTab('fields');
+      if (onlyLowConf) {
+        setOnlyLowConf(false);
+      }
+
+      if (item.rowIndex !== undefined && item.columnKey) {
+        const targetField = liveFields.find((f) => f.key === item.fieldKey);
+        const rows = Array.isArray(targetField?.value)
+          ? (targetField.value as Record<string, unknown>[])
+          : [];
+        const row = rows[item.rowIndex - 1];
+        const rowBbox =
+          row && Array.isArray(row._bbox)
+            ? (row._bbox as [number, number, number, number])
+            : null;
+        const rowPage =
+          row && typeof row._page === 'number'
+            ? row._page
+            : targetField?.page ?? 1;
+
+        setActiveFieldKey(item.fieldKey);
+        if (rowBbox) {
+          handleFocusCitation({
+            index: item.rowIndex,
+            page: rowPage,
+            quote: String(row?.[item.columnKey] ?? ''),
+            bbox: rowBbox,
+            label: `${item.title}`,
+          });
+        } else {
+          setSelectionNonce((n) => n + 1);
+        }
+
+        window.setTimeout(() => {
+          const card = fieldRowRefs.current[item.fieldKey];
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const cellKey = `${item.fieldKey}:${item.rowIndex}:${item.columnKey}`;
+          const cellInput = tableCellRefs.current[cellKey];
+          if (cellInput) {
+            cellInput.focus({ preventScroll: true });
+            cellInput.select();
+          }
+        }, 50);
+        return;
+      }
+
+      handleSelectField(item.fieldKey, 'form', true);
+    },
+    [onlyLowConf, liveFields, handleFocusCitation, handleSelectField]
+  );
 
   const handleAppendReviewerNote = useCallback(
     (noteSnippet: string) => {
@@ -406,21 +597,6 @@ export function WorkbenchView({
     return liveFields.filter((f) => f.confidence < LOW_CONF_THRESHOLD);
   }, [liveFields, onlyLowConf]);
 
-  const schemaMap = useMemo(() => {
-    const map: Record<
-      string,
-      { required?: boolean; description?: string; columns?: TableColumnDef[] }
-    > = {};
-    for (const item of document.template?.fields_schema ?? []) {
-      map[item.key] = {
-        required: item.required,
-        description: item.description,
-        columns: item.columns,
-      };
-    }
-    return map;
-  }, [document.template]);
-
   const templateDisplayName = localizeTemplateName(
     document.template_id,
     document.template?.name ?? document.template_id
@@ -487,20 +663,36 @@ export function WorkbenchView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* 单份文档导出下拉菜单 */}
+          {/* 单份文档导出下拉菜单（明确区分已批准正式交付与草稿导出） */}
           <div className="relative">
             <button
               type="button"
               disabled={exporting}
               onClick={() => setShowExportMenu((v) => !v)}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition cursor-pointer disabled:opacity-50"
+              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition cursor-pointer disabled:opacity-50 ${
+                isLocked
+                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
             >
               {exporting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
+                <Download
+                  className={`w-3.5 h-3.5 ${
+                    isLocked ? 'text-emerald-700' : 'text-slate-500'
+                  }`}
+                />
               )}
-              <span>{t('exportBtn')}</span>
+              <span>
+                {isLocked
+                  ? locale === 'zh'
+                    ? '导出已批准结果'
+                    : 'Export Approved'
+                  : locale === 'zh'
+                    ? '草稿导出'
+                    : 'Draft Export'}
+              </span>
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
             {showExportMenu && (
@@ -509,39 +701,58 @@ export function WorkbenchView({
                   className="fixed inset-0 z-20"
                   onClick={() => setShowExportMenu(false)}
                 />
-                <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-white border border-slate-200 shadow-lg py-1 z-30 text-xs">
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white border border-slate-200 shadow-lg py-1 z-30 text-xs">
+                  {!isLocked && (
+                    <div className="px-3 py-1.5 border-b border-slate-100 bg-amber-50/70 text-[10px] text-amber-800 leading-snug">
+                      {locale === 'zh'
+                        ? '文档尚未批准，以下导出将标记为「草稿」；建议核对批准后正式交付。'
+                        : 'Unapproved document — exports will be tagged as Draft until approved.'}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('xlsx');
+                      void onExportDocument('xlsx', !isLocked);
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    {t('exportExcel')}
+                    {isLocked
+                      ? t('exportExcel')
+                      : locale === 'zh'
+                        ? '导出 Excel 草稿 (.xlsx)'
+                        : 'Export Excel Draft (.xlsx)'}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('csv');
+                      void onExportDocument('csv', !isLocked);
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-blue-600" />
-                    {t('exportCsv')}
+                    {isLocked
+                      ? t('exportCsv')
+                      : locale === 'zh'
+                        ? '导出 CSV 草稿 (.csv)'
+                        : 'Export CSV Draft (.csv)'}
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('json');
+                      void onExportDocument('json', !isLocked);
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
                     <FileCode2 className="w-3.5 h-3.5 text-violet-600" />
-                    {t('exportJson')}
+                    {isLocked
+                      ? t('exportJson')
+                      : locale === 'zh'
+                        ? '导出 JSON 草稿 (.json)'
+                        : 'Export JSON Draft (.json)'}
                   </button>
                 </div>
               </>
@@ -617,15 +828,30 @@ export function WorkbenchView({
               })}
             </span>
           </div>
-          <button
-            type="button"
-            disabled={savingReview}
-            onClick={() => void triggerSubmit('reopen')}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/70 font-semibold transition cursor-pointer"
-          >
-            <Unlock className="w-3.5 h-3.5" />
-            {t('reopenDoc')}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => void onExportDocument('xlsx', false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              {exporting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              )}
+              {locale === 'zh' ? '导出已批准 Excel' : 'Export Approved Excel'}
+            </button>
+            <button
+              type="button"
+              disabled={savingReview}
+              onClick={() => void triggerSubmit('reopen')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/70 font-semibold transition cursor-pointer"
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              {t('reopenDoc')}
+            </button>
+          </div>
         </div>
       )}
 
@@ -787,70 +1013,128 @@ export function WorkbenchView({
             />
           ) : rightTab === 'fields' ? (
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-              {/* 实时确定性业务规则与财务勾稽校验面板 */}
-              {liveValidations.length > 0 && (
+              {/* 统一可逐项处理的异常清单（集中汇总勾稽异常、明细缺失/无效行、未识别字段与低置信度字段） */}
+              {!isLocked && (exceptionItems.length > 0 || liveValidations.length > 0) && (
                 <div
-                  className={`rounded-xl border p-2.5 text-xs space-y-1.5 ${
-                    failedValidations.length > 0
-                      ? 'bg-rose-50/80 border-rose-200 text-rose-900'
-                      : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                  className={`rounded-xl border p-2.5 text-xs space-y-2 ${
+                    exceptionItems.length > 0
+                      ? blockingValidations.length > 0
+                        ? 'bg-rose-50/85 border-rose-200 text-rose-900'
+                        : 'bg-amber-50/85 border-amber-200 text-amber-900'
+                      : 'bg-emerald-50/85 border-emerald-200 text-emerald-900'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 font-semibold">
-                      {failedValidations.length > 0 ? (
-                        <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      {exceptionItems.length > 0 ? (
+                        <ShieldAlert
+                          className={`w-4 h-4 shrink-0 ${
+                            blockingValidations.length > 0 ? 'text-rose-600' : 'text-amber-600'
+                          }`}
+                        />
                       ) : (
                         <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                       )}
                       <span>
-                        {failedValidations.length > 0
+                        {exceptionItems.length > 0
                           ? locale === 'zh'
-                            ? `业务规则与财务勾稽告警 (${failedValidations.length}/${liveValidations.length} 异常)`
-                            : `Business Validation Alert (${failedValidations.length}/${liveValidations.length} failed)`
+                            ? `待处理异常清单 (${exceptionItems.length} 项)`
+                            : `Review Exception Checklist (${exceptionItems.length})`
                           : locale === 'zh'
-                            ? `业务规则与财务勾稽全部通过 (${liveValidations.length}/${liveValidations.length})`
-                            : `All Business & Math Checks Passed (${liveValidations.length}/${liveValidations.length})`}
+                            ? `全部校验与复核项已通过 (${liveValidations.length}/${liveValidations.length})，可批准交付`
+                            : `All checks cleared (${liveValidations.length}/${liveValidations.length}) — ready to approve`}
                       </span>
                     </div>
+                    {exceptionItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleFocusException(exceptionItems[0])}
+                        className="px-2 py-0.5 rounded-md bg-white/90 border border-current/20 text-[10px] font-semibold hover:bg-white transition cursor-pointer shrink-0"
+                      >
+                        {locale === 'zh' ? '定位第一项' : 'Jump to first'}
+                      </button>
+                    )}
                   </div>
 
-                  <div className="space-y-1">
-                    {liveValidations.map((vr) => (
-                      <div
-                        key={vr.rule_id}
-                        className={`rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] ${
-                          vr.passed
-                            ? 'bg-white/75 text-emerald-800 border border-emerald-200/70'
-                            : 'bg-white text-rose-800 border border-rose-200 shadow-2xs'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              vr.passed ? 'bg-emerald-500' : 'bg-rose-500 animate-pulse'
-                            }`}
-                          />
+                  {exceptionItems.length > 0 ? (
+                    <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+                      {exceptionItems.map((item) => {
+                        const badgeText =
+                          item.category === 'validation'
+                            ? locale === 'zh'
+                              ? '勾稽异常'
+                              : 'Validation'
+                            : item.category === 'missing'
+                              ? locale === 'zh'
+                                ? '缺失/未识别'
+                                : 'Missing'
+                              : locale === 'zh'
+                                ? '低置信度'
+                                : 'Low Conf';
+                        const badgeClass =
+                          item.category === 'validation'
+                            ? 'bg-rose-100 text-rose-700 border-rose-200'
+                            : item.category === 'missing'
+                              ? 'bg-orange-100 text-orange-800 border-orange-200'
+                              : 'bg-amber-100 text-amber-800 border-amber-200';
+
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleFocusException(item)}
+                            className="w-full text-left rounded-lg px-2.5 py-1.5 bg-white hover:bg-indigo-50/40 border border-slate-200/90 hover:border-indigo-300 flex items-start justify-between gap-2 text-[11px] transition cursor-pointer shadow-2xs"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`inline-flex px-1.5 py-0.2 rounded border text-[10px] font-semibold shrink-0 ${badgeClass}`}
+                                >
+                                  {badgeText}
+                                </span>
+                                <span className="font-semibold text-slate-800 truncate">
+                                  {item.title}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 break-words leading-snug">
+                                {item.detail}
+                              </p>
+                            </div>
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-indigo-600 shrink-0 mt-0.5">
+                              <Crosshair className="w-3 h-3" />
+                              {locale === 'zh' ? '定位' : 'Locate'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {liveValidations.map((vr) => (
+                        <div
+                          key={vr.rule_id}
+                          className="rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] bg-white/80 text-emerald-800 border border-emerald-200/70"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                           <span className="font-medium break-words">
                             {locale === 'zh' ? vr.message_zh : vr.message_en}
                           </span>
                         </div>
-                        {!vr.passed && vr.involved_keys.length > 0 && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {vr.involved_keys.map((k) => (
-                              <button
-                                key={k}
-                                type="button"
-                                onClick={() => handleSelectField(k, 'form', true)}
-                                className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-semibold transition cursor-pointer"
-                              >
-                                {localizeFieldLabel(k, k)}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isLocked && liveValidations.length > 0 && (
+                <div className="rounded-xl border p-2.5 text-xs space-y-1.5 bg-emerald-50/80 border-emerald-200 text-emerald-900">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      {locale === 'zh'
+                        ? `已批准并锁定：全部业务规则校验通过 (${liveValidations.length}/${liveValidations.length})`
+                        : `Approved & Locked: All checks passed (${liveValidations.length}/${liveValidations.length})`}
+                    </span>
                   </div>
                 </div>
               )}
@@ -879,6 +1163,9 @@ export function WorkbenchView({
                         { key: 'amount', label: locale === 'zh' ? '金额' : 'Amount', type: 'currency' },
                       ];
                 const strValue = toStr(field.value);
+                const isUnrecognized =
+                  field.confidence === 0 &&
+                  (isTableField ? tableRows.length === 0 : strValue.trim() === '');
                 const aiOrigValue = toStr(aiFieldsMap[field.key]?.value);
                 const isLongText =
                   !isTableField &&
@@ -958,16 +1245,21 @@ export function WorkbenchView({
                           P{field.page}
                         </button>
 
-                        {/* 置信度徽章 */}
+                        {/* 置信度 / 未识别徽章 */}
                         <span
                           className={`inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded border tabular-nums ${
-                            isLowConf && !isReviewed
-                              ? 'bg-amber-100 text-amber-800 border-amber-300'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            isUnrecognized
+                              ? 'bg-orange-100 text-orange-800 border-orange-300'
+                              : isLowConf && !isReviewed
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           }`}
                         >
-                          {isLowConf && !isReviewed ? t('needsReviewPrefix') : ''}
-                          {confPercent}%
+                          {isUnrecognized
+                            ? locale === 'zh'
+                              ? '未识别'
+                              : 'Not detected'
+                            : `${isLowConf && !isReviewed ? t('needsReviewPrefix') : ''}${confPercent}%`}
                         </span>
 
                         {/* 一键还原 AI 原值 */}
@@ -1068,28 +1360,57 @@ export function WorkbenchView({
                                         {rowIdx + 1}
                                       </span>
                                     </td>
-                                    {tableCols.map((col) => (
-                                      <td key={col.key} className="py-1 px-1">
-                                        <input
-                                          type="text"
-                                          disabled={isLocked}
-                                          value={String(row[col.key] ?? '')}
-                                          onChange={(e) => {
-                                            const next = tableRows.map((r, idx) =>
-                                              idx === rowIdx
-                                                ? { ...r, [col.key]: e.target.value }
-                                                : r
-                                            );
-                                            handleTableRowsChange(field.key, next);
-                                          }}
-                                          className={`w-full h-7 px-1.5 rounded border border-transparent hover:border-slate-200 focus:border-indigo-400 focus:bg-white bg-transparent text-[11px] text-slate-800 focus:outline-none disabled:text-slate-500 ${
-                                            col.type === 'number' || col.type === 'currency'
-                                              ? 'text-right font-mono min-w-14'
-                                              : 'min-w-28'
-                                          }`}
-                                        />
-                                      </td>
-                                    ))}
+                                    {tableCols.map((col) => {
+                                      const cellIssueKey = `${field.key}:${rowIdx + 1}:${col.key}`;
+                                      const cellIssue = tableCellIssuesMap[cellIssueKey];
+                                      return (
+                                        <td key={col.key} className="py-1 px-1">
+                                          <input
+                                            ref={(el) => {
+                                              tableCellRefs.current[cellIssueKey] = el;
+                                            }}
+                                            type="text"
+                                            disabled={isLocked}
+                                            value={String(row[col.key] ?? '')}
+                                            placeholder={
+                                              cellIssue === 'missing'
+                                                ? locale === 'zh'
+                                                  ? '金额缺失'
+                                                  : 'Missing'
+                                                : ''
+                                            }
+                                            title={
+                                              cellIssue === 'missing'
+                                                ? locale === 'zh'
+                                                  ? `第 ${rowIdx + 1} 行金额缺失`
+                                                  : `Row ${rowIdx + 1} amount missing`
+                                                : cellIssue === 'invalid'
+                                                  ? locale === 'zh'
+                                                    ? `第 ${rowIdx + 1} 行格式无效`
+                                                    : `Row ${rowIdx + 1} invalid format`
+                                                  : ''
+                                            }
+                                            onChange={(e) => {
+                                              const next = tableRows.map((r, idx) =>
+                                                idx === rowIdx
+                                                  ? { ...r, [col.key]: e.target.value }
+                                                  : r
+                                              );
+                                              handleTableRowsChange(field.key, next);
+                                            }}
+                                            className={`w-full h-7 px-1.5 rounded border focus:bg-white text-[11px] text-slate-800 focus:outline-none disabled:text-slate-500 ${
+                                              cellIssue
+                                                ? 'border-rose-400 bg-rose-50/70 text-rose-900 placeholder:text-rose-500 focus:border-rose-500'
+                                                : 'border-transparent hover:border-slate-200 focus:border-indigo-400 bg-transparent'
+                                            } ${
+                                              col.type === 'number' || col.type === 'currency'
+                                                ? 'text-right font-mono min-w-14'
+                                                : 'min-w-28'
+                                            }`}
+                                          />
+                                        </td>
+                                      );
+                                    })}
                                     {!isLocked && (
                                       <td className="py-1 px-1 text-center">
                                         <button
@@ -1185,7 +1506,13 @@ export function WorkbenchView({
                             jumpToNextFlagged();
                           }
                         }}
-                        placeholder={t('inputPlaceholder', { label: displayLabel })}
+                        placeholder={
+                          isUnrecognized
+                            ? locale === 'zh'
+                              ? '未识别，请结合左侧原文手工录入'
+                              : 'Not detected — enter from source'
+                            : t('inputPlaceholder', { label: displayLabel })
+                        }
                         className="w-full h-8.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-50 disabled:text-slate-600"
                       />
                     )}
@@ -1379,6 +1706,25 @@ export function WorkbenchView({
               </span>
             </div>
 
+            {!isLocked && blockingValidations.length > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
+                <span className="truncate font-medium">
+                  {locale === 'zh'
+                    ? `存在 ${blockingValidations.length} 项校验异常，处理后方可批准`
+                    : `${blockingValidations.length} validation error(s) must be resolved before approval`}
+                </span>
+                {exceptionItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleFocusException(exceptionItems[0])}
+                    className="shrink-0 font-semibold underline hover:text-rose-900 cursor-pointer"
+                  >
+                    {locale === 'zh' ? '去处理' : 'Fix now'}
+                  </button>
+                )}
+              </div>
+            )}
+
             {!isLocked ? (
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1408,9 +1754,16 @@ export function WorkbenchView({
 
                   <button
                     type="button"
-                    disabled={savingReview}
+                    disabled={savingReview || blockingValidations.length > 0}
+                    title={
+                      blockingValidations.length > 0
+                        ? locale === 'zh'
+                          ? `请先处理上方 ${blockingValidations.length} 项校验异常后再批准`
+                          : `Resolve ${blockingValidations.length} validation error(s) before approving`
+                        : ''
+                    }
                     onClick={() => void triggerSubmit('approve')}
-                    className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {savingReview ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

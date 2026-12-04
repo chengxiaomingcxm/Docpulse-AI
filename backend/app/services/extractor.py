@@ -36,8 +36,13 @@ def resolve_provider(
     requested: str,
     parsed: ParsedDocument,
     runtime_byok: RuntimeBYOK | None = None,
+    allow_demo_fallback: bool = True,
 ) -> str:
-    """根据用户请求、前端临时 BYOK 与服务端 Key 配置自动选择最合适的提取引擎。"""
+    """根据用户请求、前端临时 BYOK 与服务端 Key 配置自动选择最合适的提取引擎。
+
+    当 allow_demo_fallback=False（真实业务文件上传的 auto 模式）且没有任何可用模型时，
+    不再静默降级为 demo 引擎，而是显式报错要求配置模型。
+    """
     req = (requested or "auto").strip().lower()
     # 向下兼容旧版 deepseek 参数，自动映射到 custom OpenAI-Compatible 引擎
     if req == "deepseek":
@@ -45,7 +50,7 @@ def resolve_provider(
     if req in ("openai", "gemini", "claude", "custom", "demo"):
         return req
 
-    # auto 模式优先级：前端临时 BYOK -> 服务端多模态引擎 -> 服务端自定义引擎 -> Demo
+    # auto 模式优先级：前端临时 BYOK -> 服务端多模态引擎 -> 服务端自定义引擎 -> Demo（仅允许回退时）
     if runtime_byok and runtime_byok.is_active:
         if runtime_byok.provider != "custom" or parsed.has_text_layer:
             return runtime_byok.provider
@@ -57,7 +62,13 @@ def resolve_provider(
         return "claude"
     if settings.custom_configured and parsed.has_text_layer:
         return "custom"
-    return "demo"
+    if allow_demo_fallback:
+        return "demo"
+
+    raise ValueError(
+        "当前未配置可用的 AI 提取模型，无法对真实上传文件执行自动提取。"
+        "请先配置服务端模型 Key 或在页面右上角设置 BYOK API Key；如需免配置体验请使用内置商业样本。"
+    )
 
 
 def extract_document_fields(
@@ -67,9 +78,18 @@ def extract_document_fields(
     demo_sample_key: str | None = None,
     lang: str = "zh",
     runtime_byok: RuntimeBYOK | None = None,
+    allow_demo_fallback: bool | None = None,
 ) -> ExtractionResult:
     """统一文档字段提取入口。"""
-    chosen = resolve_provider(provider, parsed, runtime_byok=runtime_byok)
+    effective_fallback = (
+        allow_demo_fallback if allow_demo_fallback is not None else bool(demo_sample_key)
+    )
+    chosen = resolve_provider(
+        provider,
+        parsed,
+        runtime_byok=runtime_byok,
+        allow_demo_fallback=effective_fallback,
+    )
     started = time.perf_counter()
 
     if chosen == "openai":
@@ -854,34 +874,23 @@ def _extract_with_demo(
             completion_tokens=280,
         )
 
-    # 若用户在 Demo 模式下上传了非内置文件，尝试基于文本关键词匹配或生成可读演示数据
+    # 非内置样本（真实上传文件）仅做保守文本层规则匹配：
+    # 提取不到的字段严格置空（confidence=0.0, bbox=None），严禁回填模板示例值或伪造坐标。
     raw_fields: list[dict[str, Any]] = []
-    for idx, schema_field in enumerate(template.fields_schema):
+    for schema_field in template.fields_schema:
         key = schema_field["key"]
         label = schema_field["label"]
         ftype = schema_field.get("field_type", "text")
-        example = schema_field.get("example", "")
 
         if ftype == "table":
-            cols = schema_field.get("columns") or [
-                {"key": "description", "label": "Item"},
-                {"key": "qty", "label": "Qty"},
-                {"key": "unit_price", "label": "Unit Price"},
-                {"key": "amount", "label": "Amount"},
-            ]
-            demo_row = {
-                c["key"]: ("1" if c["key"] == "qty" else "0.00" if c.get("type") == "currency" else f"[Demo:{c.get('label', c['key'])}]")
-                for c in cols
-                if isinstance(c, dict) and c.get("key")
-            }
             raw_fields.append(
                 {
                     "key": key,
-                    "value": [demo_row],
+                    "value": [],
                     "quote": "",
-                    "confidence": 0.65,
+                    "confidence": 0.0,
                     "page": 1,
-                    "bbox": [300.0, 80.0, 420.0, 920.0],
+                    "bbox": None,
                 }
             )
             continue
@@ -889,10 +898,10 @@ def _extract_with_demo(
         matched_val = ""
         matched_quote = ""
         matched_page = 1
-        conf = 0.72
+        conf = 0.0
 
         if parsed.has_text_layer:
-            # 简单尝试按“字段名：值”格式在文档行中提取
+            # 仅尝试按“字段名：值”格式在电子文本层中做真实匹配
             for line in parsed.lines:
                 if label in line.text:
                     parts = re.split(r"[:：]", line.text, maxsplit=1)
@@ -900,15 +909,9 @@ def _extract_with_demo(
                         matched_val = parts[1].strip()
                         matched_quote = matched_val
                         matched_page = line.page
-                        conf = 0.88
+                        conf = 0.85
                         break
 
-        if not matched_val:
-            matched_val = example or f"[演示模式未匹配:{label}]"
-            conf = 0.62
-
-        # 无坐标时给一个错落分布的示意框，方便演示交互
-        fallback_y = min(860.0, 120.0 + idx * 75.0)
         raw_fields.append(
             {
                 "key": key,
@@ -916,7 +919,7 @@ def _extract_with_demo(
                 "quote": matched_quote,
                 "confidence": conf,
                 "page": matched_page,
-                "bbox": [fallback_y, 110.0, fallback_y + 38.0, 620.0],
+                "bbox": None,
             }
         )
 

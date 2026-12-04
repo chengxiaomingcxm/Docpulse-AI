@@ -162,7 +162,8 @@ export const api = {
   downloadExport: async (
     documentIds: string[],
     format: ExportFormat,
-    includeAudit = true
+    includeAudit = true,
+    allowDraft = false
   ) => {
     const res = await fetch('/api/exports/download', {
       method: 'POST',
@@ -171,6 +172,7 @@ export const api = {
         document_ids: documentIds,
         format,
         include_audit: includeAudit,
+        allow_draft: allowDraft,
       }),
     });
     if (!res.ok) {

@@ -743,6 +743,13 @@ def submit_document_review(
         db.commit()
         return _load_document_detail(db, doc.id)
 
+    # 已批准文档处于锁定状态，必须先执行 reopen 解锁后才允许修改或重新流转
+    if doc.status == "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该文档已批准锁定，如需修改请先执行「重新解锁」(reopen)",
+        )
+
     ai_by_key = {item["key"]: item for item in (ext.ai_fields or [])}
     prev_reviewed_by_key = {item["key"]: item for item in (ext.reviewed_fields or [])}
     prev_diff_by_key = {item["key"]: item for item in (ext.diff_records or [])}
@@ -808,6 +815,24 @@ def submit_document_review(
         else 1.0
     )
 
+    if payload.action == "approve":
+        rules = doc.template.validation_rules if doc.template else []
+        final_validations = evaluate_validation_rules(rules, next_reviewed_fields)
+        blocking_errors = [
+            vr
+            for vr in final_validations
+            if not vr.get("passed") and vr.get("severity", "error") == "error"
+        ]
+        if blocking_errors:
+            reasons = "；".join(
+                str(vr.get("message_zh") or vr.get("name_zh") or vr.get("rule_id"))
+                for vr in blocking_errors
+            )
+            raise HTTPException(
+                status_code=422,
+                detail=f"无法批准：存在 {len(blocking_errors)} 项未解决的校验异常（{reasons}）",
+            )
+
     ext.reviewed_fields = next_reviewed_fields
     ext.diff_records = next_diff_records
     ext.total_fields = total_fields
@@ -835,6 +860,11 @@ def reset_document_review(
 ) -> Document:
     """将全部人工校对修改还原为 AI 原始提取结果。"""
     doc = _load_document_detail(db, document_id)
+    if doc.status == "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该文档已批准锁定，如需重置请先执行「重新解锁」(reopen)",
+        )
     ext = doc.extraction
     if ext is None:
         raise HTTPException(status_code=400, detail="该文档尚无提取结果")
