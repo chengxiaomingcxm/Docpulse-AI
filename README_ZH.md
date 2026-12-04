@@ -23,7 +23,7 @@
 
 > 一览企业级落地全链路：**原文坐标高亮与多行商品明细 → 实时财务勾稽告警与人工红绿 Diff 纠错 → 防幻觉 `Ask AI` 视觉溯源问答 → 审核锁定、三表 Excel 与签名 ERP Webhook → 多页商业合同跨页定位 → ROI 看板、REST API 与多模型 BYOK**。
 
-https://github.com/user-attachments/assets/e14fbf23-2a57-4a15-a478-52c728701476
+https://github.com/user-attachments/assets/ab22b2e7-c5f0-4dd6-a180-df9ebccc2eaa
 
 <p align="center">
   <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI 左右分屏工作台：原文坐标高亮定位、多行明细表、实时财务勾稽校验与红绿人工 Diff 校对" width="100%" />
