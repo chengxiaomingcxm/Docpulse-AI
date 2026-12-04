@@ -19,6 +19,12 @@ Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end pro
   <a href="https://docpulse-ai-production.up.railway.app/?lang=en"><strong>🚀 Try Interactive Live Demo (No Sign-Up / Zero-Key · 15-Sec Guided Tour)</strong></a>
 </p>
 
+## 🎬 Product Demo Video (83-Sec End-to-End Walkthrough)
+
+> Watch the complete workflow in action: **Visual BBox Grounding & Multi-Row Line Items → Real-Time Math Validation & Red/Green Diff Audit → Anti-Hallucination `Ask AI` Citations → Approve, 3-Sheet Excel & Signed ERP Webhook → Multi-Page Contract Cross-Page Jump → ROI Analytics, REST API & BYOK**.
+
+https://github.com/user-attachments/assets/03c1fa00-179f-4b8c-9dcb-f609cb69740f
+
 <p align="center">
   <img src="docs/screenshots/workbench-diff.png" alt="DocPulse AI split-screen workbench with visual BBox grounding, multi-row line items, real-time financial math validation, and inline human Diff verification" width="100%" />
 </p>
