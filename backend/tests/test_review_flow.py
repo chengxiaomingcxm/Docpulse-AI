@@ -151,3 +151,53 @@ def test_approved_document_cannot_be_edited_or_reset_before_reopen() -> None:
             json=review_payload(doc, {"tax_amount": "768.00"}, action="save_draft"),
         )
         assert after_reopen.status_code == 200
+
+
+def test_approve_is_blocked_when_required_field_is_missing() -> None:
+    """即使所有金额字段均清空（math_sum 跳过），必填字段缺失时服务端仍必须返回 422 拒绝批准。"""
+    with client_session() as client, demo_document(client, "invoice") as doc:
+        res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(
+                doc,
+                {
+                    "invoice_number": "",
+                    "amount_excl_tax": "",
+                    "tax_amount": "",
+                    "total_amount": "",
+                },
+                action="approve",
+            ),
+        )
+
+        assert res.status_code == 422
+        assert "必填字段" in res.json()["detail"]
+
+
+def test_approved_document_cannot_re_extract_before_reopen() -> None:
+    """已批准锁定文档禁止直接重新提取，必须先执行 reopen 解锁。"""
+    with client_session() as client, demo_document(client, "invoice") as doc:
+        approve_res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json=review_payload(doc, {"tax_amount": "768.00"}, action="approve"),
+        )
+        assert approve_res.status_code == 200, approve_res.text
+
+        blocked = client.post(
+            f"/api/documents/{doc['id']}/re-extract",
+            json={"provider": "demo"},
+        )
+        assert blocked.status_code == 409
+        assert "解锁" in blocked.json()["detail"]
+
+        reopen_res = client.patch(
+            f"/api/documents/{doc['id']}/review",
+            json={"fields": [], "action": "reopen", "reviewer_note": "解锁后重提"},
+        )
+        assert reopen_res.status_code == 200
+
+        allowed = client.post(
+            f"/api/documents/{doc['id']}/re-extract",
+            json={"provider": "demo"},
+        )
+        assert allowed.status_code == 200, allowed.text

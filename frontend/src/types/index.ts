@@ -34,6 +34,7 @@ export interface TableColumnDef {
   key: string;
   label: string;
   type?: string;
+  required?: boolean;
 }
 
 export interface ValidationRule {

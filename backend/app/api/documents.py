@@ -661,6 +661,11 @@ def re_extract_document(
 ) -> Document:
     """对已有文档切换 AI 引擎或模板重新提取。"""
     doc = _load_document_detail(db, document_id)
+    if doc.status == "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该文档已批准锁定，如需重新提取请先执行「重新解锁」(reopen)",
+        )
     file_path = Path(doc.file_path)
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="原文档文件已丢失，请重新上传")
@@ -717,6 +722,55 @@ def re_extract_document(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return _load_document_detail(db, doc.id)
+
+
+def _find_missing_required_fields(
+    template: Template | None,
+    fields: list[dict[str, Any]],
+) -> list[str]:
+    """按模板 Schema 检查必填字段与必填明细列，返回缺失项中文说明列表。"""
+    if template is None or not template.fields_schema:
+        return []
+
+    by_key = {str(f.get("key", "")): f for f in fields if isinstance(f, dict)}
+    missing: list[str] = []
+
+    for schema_field in template.fields_schema:
+        if not isinstance(schema_field, dict):
+            continue
+        key = str(schema_field.get("key") or "")
+        if not key:
+            continue
+        label = str(schema_field.get("label") or key)
+        ftype = str(schema_field.get("field_type") or "text")
+        is_required = bool(schema_field.get("required", False))
+        val = by_key.get(key, {}).get("value")
+
+        if ftype == "table":
+            rows = val if isinstance(val, list) else []
+            if is_required and len(rows) == 0:
+                missing.append(f"必填明细「{label}」为空")
+                continue
+
+            col_defs = schema_field.get("columns") or []
+            req_cols = [
+                (str(c.get("key")), str(c.get("label") or c.get("key")))
+                for c in col_defs
+                if isinstance(c, dict) and c.get("key") and c.get("required")
+            ]
+            if req_cols and rows:
+                for row_idx, row in enumerate(rows, start=1):
+                    if not isinstance(row, dict):
+                        continue
+                    for ck, clabel in req_cols:
+                        cell_val = row.get(ck)
+                        if cell_val is None or str(cell_val).strip() == "":
+                            missing.append(f"「{label}」第 {row_idx} 行必填列「{clabel}」缺失")
+        elif is_required:
+            if val is None or str(val).strip() == "":
+                missing.append(f"必填字段「{label}」缺失")
+
+    return missing
 
 
 @router.patch("/{document_id}/review", response_model=DocumentDetailOut)
@@ -816,6 +870,7 @@ def submit_document_review(
     )
 
     if payload.action == "approve":
+        missing_required = _find_missing_required_fields(doc.template, next_reviewed_fields)
         rules = doc.template.validation_rules if doc.template else []
         final_validations = evaluate_validation_rules(rules, next_reviewed_fields)
         blocking_errors = [
@@ -823,14 +878,18 @@ def submit_document_review(
             for vr in final_validations
             if not vr.get("passed") and vr.get("severity", "error") == "error"
         ]
-        if blocking_errors:
-            reasons = "；".join(
+        all_reasons = [
+            *missing_required,
+            *[
                 str(vr.get("message_zh") or vr.get("name_zh") or vr.get("rule_id"))
                 for vr in blocking_errors
-            )
+            ],
+        ]
+        if all_reasons:
+            reasons = "；".join(all_reasons)
             raise HTTPException(
                 status_code=422,
-                detail=f"无法批准：存在 {len(blocking_errors)} 项未解决的校验异常（{reasons}）",
+                detail=f"无法批准：存在 {len(all_reasons)} 项未解决的阻断异常（{reasons}）",
             )
 
     ext.reviewed_fields = next_reviewed_fields

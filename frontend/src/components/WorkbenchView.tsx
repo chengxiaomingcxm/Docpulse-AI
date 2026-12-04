@@ -204,11 +204,6 @@ export function WorkbenchView({
     [liveValidations]
   );
 
-  const blockingValidations = useMemo(
-    () => failedValidations.filter((v) => (v.severity || 'error') === 'error'),
-    [failedValidations]
-  );
-
   const validationErrorKeys = useMemo(() => {
     const set = new Set<string>();
     for (const v of failedValidations) {
@@ -286,17 +281,19 @@ export function WorkbenchView({
       }
     }
 
-    // 2. 缺失或未识别字段（空值必填字段，或无模型提取到的空字段）
+    // 2. 缺失或未识别字段（必填字段/必填明细列缺失始终阻断批准，不因勾选 reviewed 绕过；非必填未识别字段作为提示项）
     const missingFieldKeys = new Set<string>();
     for (const f of liveFields) {
-      const isEmpty = Array.isArray(f.value)
-        ? f.value.length === 0
-        : String(f.value ?? '').trim() === '';
+      const meta = schemaMap[f.key];
+      const isTable = f.field_type === 'table';
+      const rows = Array.isArray(f.value) ? (f.value as Record<string, unknown>[]) : [];
+      const isEmpty = isTable ? rows.length === 0 : String(f.value ?? '').trim() === '';
       const isUnrecognized = isEmpty && f.confidence === 0;
-      const isMissingRequired = isEmpty && Boolean(schemaMap[f.key]?.required);
-      if ((isUnrecognized || isMissingRequired) && !f.reviewed) {
+      const isMissingRequired = isEmpty && Boolean(meta?.required);
+      const label = localizeFieldLabel(f.key, f.label);
+
+      if (isMissingRequired || (isUnrecognized && !f.reviewed)) {
         missingFieldKeys.add(f.key);
-        const label = localizeFieldLabel(f.key, f.label);
         items.push({
           id: `missing:${f.key}`,
           category: 'missing',
@@ -305,13 +302,48 @@ export function WorkbenchView({
           title: label,
           detail:
             locale === 'zh'
-              ? isUnrecognized
-                ? '未识别到该字段，请对照左侧原文补录'
-                : '必填字段为空，请补充后确认'
-              : isUnrecognized
-                ? 'Not detected — please enter from source document'
-                : 'Required field is empty',
+              ? isMissingRequired
+                ? isTable
+                  ? '必填明细表为空，请至少补充一条明细'
+                  : '必填字段为空，补充后方可批准'
+                : '未识别到该字段，请对照左侧原文补录'
+              : isMissingRequired
+                ? isTable
+                  ? 'Required line items table is empty'
+                  : 'Required field is empty — must be filled before approval'
+                : 'Not detected — please enter from source document',
         });
+      }
+
+      // 必填明细列逐行检查
+      if (isTable && rows.length > 0 && meta?.columns?.length) {
+        const reqCols = meta.columns.filter((c) => Boolean(c.required));
+        if (reqCols.length > 0) {
+          rows.forEach((row, idx) => {
+            const rowIndex = idx + 1;
+            for (const col of reqCols) {
+              const cellVal = row?.[col.key];
+              if (cellVal === null || cellVal === undefined || String(cellVal).trim() === '') {
+                items.push({
+                  id: `missing:${f.key}:r${rowIndex}:${col.key}`,
+                  category: 'missing',
+                  severity: 'error',
+                  fieldKey: f.key,
+                  rowIndex,
+                  columnKey: col.key,
+                  title:
+                    locale === 'zh'
+                      ? `${label} · 第 ${rowIndex} 行`
+                      : `${label} · Row ${rowIndex}`,
+                  detail:
+                    locale === 'zh'
+                      ? `必填列「${col.label}」缺失`
+                      : `Required column "${col.label}" is empty`,
+                });
+              }
+            }
+          });
+        }
       }
     }
 
@@ -336,6 +368,11 @@ export function WorkbenchView({
 
     return items;
   }, [failedValidations, liveFields, schemaMap, locale, localizeFieldLabel]);
+
+  const blockingExceptions = useMemo(
+    () => exceptionItems.filter((item) => item.severity === 'error'),
+    [exceptionItems]
+  );
 
   const liveDiffs = useMemo(() => {
     return liveFields
@@ -776,8 +813,15 @@ export function WorkbenchView({
             <select
               value={targetProvider}
               onChange={(e) => setTargetProvider(e.target.value as SelectableProvider)}
-              disabled={reExtracting || savingReview}
-              className="h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              disabled={isLocked || reExtracting || savingReview}
+              title={
+                isLocked
+                  ? locale === 'zh'
+                    ? '文档已批准锁定，请先解锁后再重新提取'
+                    : 'Approved & locked — unlock before re-extracting'
+                  : ''
+              }
+              className="h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <option value="demo">{t('providerDemoShort')}</option>
               <option value="openai">
@@ -800,9 +844,16 @@ export function WorkbenchView({
             </select>
             <button
               type="button"
-              disabled={reExtracting || savingReview}
+              disabled={isLocked || reExtracting || savingReview}
+              title={
+                isLocked
+                  ? locale === 'zh'
+                    ? '文档已批准锁定，请先解锁后再重新提取'
+                    : 'Approved & locked — unlock before re-extracting'
+                  : ''
+              }
               onClick={() => void onReExtract(targetProvider)}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {reExtracting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1018,7 +1069,7 @@ export function WorkbenchView({
                 <div
                   className={`rounded-xl border p-2.5 text-xs space-y-2 ${
                     exceptionItems.length > 0
-                      ? blockingValidations.length > 0
+                      ? blockingExceptions.length > 0
                         ? 'bg-rose-50/85 border-rose-200 text-rose-900'
                         : 'bg-amber-50/85 border-amber-200 text-amber-900'
                       : 'bg-emerald-50/85 border-emerald-200 text-emerald-900'
@@ -1029,7 +1080,7 @@ export function WorkbenchView({
                       {exceptionItems.length > 0 ? (
                         <ShieldAlert
                           className={`w-4 h-4 shrink-0 ${
-                            blockingValidations.length > 0 ? 'text-rose-600' : 'text-amber-600'
+                            blockingExceptions.length > 0 ? 'text-rose-600' : 'text-amber-600'
                           }`}
                         />
                       ) : (
@@ -1706,17 +1757,17 @@ export function WorkbenchView({
               </span>
             </div>
 
-            {!isLocked && blockingValidations.length > 0 && (
+            {!isLocked && blockingExceptions.length > 0 && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
                 <span className="truncate font-medium">
                   {locale === 'zh'
-                    ? `存在 ${blockingValidations.length} 项校验异常，处理后方可批准`
-                    : `${blockingValidations.length} validation error(s) must be resolved before approval`}
+                    ? `存在 ${blockingExceptions.length} 项阻断异常（校验或必填项），处理后方可批准`
+                    : `${blockingExceptions.length} blocking issue(s) (validation / required) must be resolved before approval`}
                 </span>
-                {exceptionItems.length > 0 && (
+                {blockingExceptions.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => handleFocusException(exceptionItems[0])}
+                    onClick={() => handleFocusException(blockingExceptions[0])}
                     className="shrink-0 font-semibold underline hover:text-rose-900 cursor-pointer"
                   >
                     {locale === 'zh' ? '去处理' : 'Fix now'}
@@ -1754,12 +1805,12 @@ export function WorkbenchView({
 
                   <button
                     type="button"
-                    disabled={savingReview || blockingValidations.length > 0}
+                    disabled={savingReview || blockingExceptions.length > 0}
                     title={
-                      blockingValidations.length > 0
+                      blockingExceptions.length > 0
                         ? locale === 'zh'
-                          ? `请先处理上方 ${blockingValidations.length} 项校验异常后再批准`
-                          : `Resolve ${blockingValidations.length} validation error(s) before approving`
+                          ? `请先处理上方 ${blockingExceptions.length} 项阻断异常后再批准`
+                          : `Resolve ${blockingExceptions.length} blocking issue(s) before approving`
                         : ''
                     }
                     onClick={() => void triggerSubmit('approve')}

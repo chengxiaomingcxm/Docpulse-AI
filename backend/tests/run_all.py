@@ -36,14 +36,20 @@ def discover_modules(selected: list[str] | None = None) -> list[str]:
 
 
 def iter_tests(module) -> list[tuple[str, object]]:
-    """按定义顺序返回该模块内的 test_* 函数。"""
+    """按定义顺序返回该模块内的 test_* 函数以及 Test* 类中的 test_* 方法。"""
     tests = []
     for name, value in vars(module).items():
-        if not name.startswith("test_") or not inspect.isfunction(value):
-            continue
-        if value.__module__ != module.__name__:
-            continue
-        tests.append((name, value))
+        if name.startswith("test_") and inspect.isfunction(value):
+            if value.__module__ != module.__name__:
+                continue
+            tests.append((name, value))
+        elif name.startswith("Test") and inspect.isclass(value):
+            if value.__module__ != module.__name__:
+                continue
+            instance = value()
+            for method_name, method_fn in vars(value).items():
+                if method_name.startswith("test_") and inspect.isfunction(method_fn):
+                    tests.append((f"{name}::{method_name}", getattr(instance, method_name)))
     return tests
 
 
@@ -57,11 +63,22 @@ def main() -> int:
     skipped = 0
     started = time.perf_counter()
 
+    if selected:
+        missing_selected = [m for m in selected if m not in modules]
+        for m in missing_selected:
+            failures.append((m, "<collection>", f"未找到指定测试模块: {m}"))
+            print(f"FAIL  {m}  (未找到指定测试模块)")
+
     print(f"DocPulse test runner — {len(modules)} modules\n")
 
     for module_name in modules:
         module = importlib.import_module(module_name)
-        for test_name, test_fn in iter_tests(module):
+        collected = iter_tests(module)
+        if not collected:
+            failures.append((module_name, "<collection>", f"模块 {module_name} 收集到 0 个测试用例"))
+            print(f"FAIL  {module_name}  (收集到 0 个测试用例)")
+            continue
+        for test_name, test_fn in collected:
             label = f"{module_name}::{test_name}"
             if inspect.signature(test_fn).parameters:
                 skipped += 1
