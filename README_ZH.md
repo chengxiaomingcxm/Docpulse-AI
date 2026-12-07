@@ -3,7 +3,7 @@
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/前端-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
-![FastAPI](https://img.shields.io/badge/后端-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
+![FastAPI](https://img.shields.io/badge/后端-Python%20FastAPI%20%2B%20pypdfium2-10b981)
 ![AI 引擎](https://img.shields.io/badge/AI-模型无关%20%7C%20会话级%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20私有化)-8b5cf6)
 ![安全防护](https://img.shields.io/badge/安全-SSRF%20防护%20%C2%B7%20HMAC--SHA256%20Webhook-059669)
 ![Docker](https://img.shields.io/badge/部署-单容器一键私有化部署-2496ed)
@@ -122,7 +122,7 @@ https://github.com/user-attachments/assets/ab22b2e7-c5f0-4dd6-a180-df9ebccc2eaa
 
 ```mermaid
 flowchart LR
-    A["PDF / 图片上传<br/>(批量队列 · 手机拍照 · 异步任务)"] --> B["PyMuPDF 高清渲染<br/>与字符级文本解析"]
+    A["PDF / 图片上传<br/>(批量队列 · 手机拍照 · 异步任务)"] --> B["pypdfium2 高清渲染<br/>与字符级文本解析"]
     B --> CL["Auto-Classify 自动分类<br/>(LLM 或双语启发式路由)"]
     CL --> C{"模型无关路由引擎<br/>(会话 BYOK → 服务端 Env → Demo)"}
     C -->|"多模态视觉"| D["OpenAI · Gemini · Claude<br/>(扁平字段 + 多行明细表 + 2D BBox)"]
@@ -272,14 +272,14 @@ docpulse-ai/
 │   ├── app/
 │   │   ├── api/                 # health, templates, documents (同步/异步/问答/校对), exports, analytics
 │   │   ├── services/
-│   │   │   ├── pdf_parser.py    # PyMuPDF 高清逐页渲染与字符级 BBox 坐标精修
+│   │   │   ├── pdf_parser.py    # pypdfium2 高清逐页渲染与字符级 BBox 坐标精修（扫描件走视觉模型，定位依赖文本层）
 │   │   │   ├── classifier.py    # 自动单据分类与模板路由（LLM + 双语启发式）
 │   │   │   ├── extractor.py     # 模型无关提取引擎（OpenAI/Gemini/Claude/Custom/Demo + 明细表）
 │   │   │   ├── validator.py     # 确定性业务规则校验引擎（math_sum/table_sum/date_order/regex）
 │   │   │   ├── document_qa.py   # 带可点击视觉溯源的文档 AI 问答引擎
 │   │   │   ├── runtime_byok.py  # 零落库会话级 BYOK 请求头解析器
 │   │   │   ├── url_security.py  # 出站 URL SSRF 防护校验器（IPv4/IPv6/DNS/云元数据拦截）
-│   │   │   └── demo_samples.py  # 中英文高仿真商业样本 PDF 生成器（3 行明细发票/双页合同/简历）
+│   │   │   └── demo_samples.py  # 基于 ReportLab 的中英文高仿真商业样本 PDF 生成器（3 行明细发票/双页合同/简历）
 │   │   ├── database.py          # SQLAlchemy 会话与 SQLite 幂等列迁移
 │   │   ├── models.py            # ORM 数据模型（Template, Document, Extraction, WebhookLog）
 │   │   ├── schemas.py           # Pydantic v2 请求响应契约

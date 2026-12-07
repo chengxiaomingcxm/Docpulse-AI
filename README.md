@@ -3,7 +3,7 @@
 [![English](https://img.shields.io/badge/Language-English-indigo.svg)](./README.md)
 [![简体中文](https://img.shields.io/badge/语言-简体中文-blue.svg)](./README_ZH.md)
 ![React 19](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-38bdf8)
-![FastAPI](https://img.shields.io/badge/Backend-Python%20FastAPI%20%2B%20PyMuPDF-10b981)
+![FastAPI](https://img.shields.io/badge/Backend-Python%20FastAPI%20%2B%20pypdfium2-10b981)
 ![AI Engines](https://img.shields.io/badge/AI-Model--Agnostic%20%7C%20Session%20BYOK%20(OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Claude%20%C2%B7%20Local)-8b5cf6)
 ![Security](https://img.shields.io/badge/Security-SSRF%20Guard%20%C2%B7%20HMAC--SHA256%20Webhooks-059669)
 ![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
@@ -122,7 +122,7 @@ DocPulse AI is hardened for both public cloud demos and private enterprise deplo
 
 ```mermaid
 flowchart LR
-    A["PDF / Image Upload<br/>(Batch · Camera · Async Queue)"] --> B["PyMuPDF Renderer<br/>& Text-Layer Parser"]
+    A["PDF / Image Upload<br/>(Batch · Camera · Async Queue)"] --> B["pypdfium2 Renderer<br/>& Text-Layer Parser"]
     B --> CL["Auto-Classify Router<br/>(LLM or Bilingual Heuristic)"]
     CL --> C{"Model-Agnostic Router<br/>(Session BYOK → Server Env → Demo)"}
     C -->|"Vision / Multimodal"| D["OpenAI · Gemini · Claude<br/>(Flat Fields + Table Line Items + BBox)"]
@@ -271,14 +271,14 @@ docpulse-ai/
 │   ├── app/
 │   │   ├── api/                 # health, templates, documents (sync/async/ask/review), exports, analytics
 │   │   ├── services/
-│   │   │   ├── pdf_parser.py    # PyMuPDF high-DPI renderer & character-level BBox locator
+│   │   │   ├── pdf_parser.py    # pypdfium2 high-DPI renderer & BBox locator (scanned PDFs fall back to vision models)
 │   │   │   ├── classifier.py    # Auto-Classify & template router (LLM + bilingual heuristic)
 │   │   │   ├── extractor.py     # Model-agnostic extractor (OpenAI/Gemini/Claude/Custom/Demo + Line Items)
 │   │   │   ├── validator.py     # Deterministic rule engine (math_sum, table_sum, date_order, regex)
 │   │   │   ├── document_qa.py   # Grounded Document Q&A with clickable BBox citations
 │   │   │   ├── runtime_byok.py  # Zero-storage per-request Session BYOK header parser
 │   │   │   ├── url_security.py  # Outbound URL SSRF validator (IPv4/IPv6/DNS/Metadata guard)
-│   │   │   └── demo_samples.py  # Bilingual EN/ZH commercial PDF generator (3-row invoice, 2p contract, resume)
+│   │   │   └── demo_samples.py  # ReportLab bilingual EN/ZH commercial PDF generator (3-row invoice, 2p contract, resume)
 │   │   ├── database.py          # SQLAlchemy session + idempotent SQLite column migration
 │   │   ├── models.py            # ORM models (Template, Document, Extraction, WebhookLog)
 │   │   ├── schemas.py           # Pydantic v2 contracts

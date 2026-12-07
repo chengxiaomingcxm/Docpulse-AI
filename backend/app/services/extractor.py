@@ -195,7 +195,7 @@ def _normalize_fields_output(
 ) -> list[dict[str, Any]]:
     """
     将模型输出对齐到模板 fields_schema 顺序，并执行混合坐标精修：
-    - 若文档为电子版 PDF，优先用原文摘录 (quote) 或字段值做 PyMuPDF 字符级坐标精修；
+    - 若文档为电子版 PDF，优先用原文摘录 (quote) 或字段值做 pypdfium2 字符级坐标精修；
     - 若未命中或为扫描件/图片，则保留模型视觉输出的归一化 BBox。
     """
     by_key = {

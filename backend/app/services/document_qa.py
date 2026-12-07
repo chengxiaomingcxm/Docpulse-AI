@@ -52,7 +52,7 @@ def answer_document_question(
     lang: str = "en",
     runtime_byok: RuntimeBYOK | None = None,
 ) -> QAResult:
-    """统一文档问答入口：自动路由引擎、解析引用并执行 PyMuPDF 精确 BBox 坐标回溯。"""
+    """统一文档问答入口：自动路由引擎、解析引用并执行 pypdfium2 精确 BBox 坐标回溯。"""
     chosen = resolve_provider(provider, parsed, runtime_byok=runtime_byok)
     started = time.perf_counter()
     clean_history = (history or [])[-6:]
@@ -159,7 +159,7 @@ def _normalize_citations(
     raw_citations: Any,
     parsed: ParsedDocument,
 ) -> list[dict[str, Any]]:
-    """对模型或演示引擎输出的 citations 进行去重、规范化，并用 PyMuPDF 反查精确字符级 BBox。"""
+    """对模型或演示引擎输出的 citations 进行去重、规范化，并用 pypdfium2 反查精确字符级 BBox。"""
     if not isinstance(raw_citations, list):
         return []
 
