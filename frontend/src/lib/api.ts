@@ -137,10 +137,12 @@ export const api = {
       history: QAHistoryMessage[];
       provider: SelectableProvider;
       lang: 'zh' | 'en';
-    }
+    },
+    signal?: AbortSignal
   ) =>
     request<DocumentAskResponse>(`/api/documents/${documentId}/ask`, {
       method: 'POST',
+      signal,
       body: JSON.stringify(payload),
     }),
 

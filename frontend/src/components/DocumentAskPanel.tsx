@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -132,7 +132,11 @@ function getStarterQuestions(doc: DocumentDetail, locale: 'zh' | 'en'): string[]
   ];
 }
 
-export function DocumentAskPanel({
+export function DocumentAskPanel(props: DocumentAskPanelProps) {
+  return <DocumentChat key={props.document.id} {...props} />;
+}
+
+function DocumentChat({
   document,
   provider,
   activeCitation,
@@ -148,12 +152,16 @@ export function DocumentAskPanel({
 
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
-  // 切换文档时重置对话列表
-  useEffect(() => {
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
+
+  const clearChat = () => {
+    pending.current?.abort();
+    pending.current = null;
+    setAsking(false);
     setMessages([]);
-    setInput('');
     setCopiedMsgId(null);
-  }, [document.id]);
+  };
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -166,7 +174,9 @@ export function DocumentAskPanel({
 
   const handleSend = async (rawQuestion?: string) => {
     const q = (rawQuestion ?? input).trim();
-    if (!q || asking) return;
+    if (!q || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
 
     const userMsg: ChatMessage = {
       id: `u_${Date.now()}`,
@@ -189,7 +199,8 @@ export function DocumentAskPanel({
         history: historyPayload,
         provider,
         lang: locale,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
 
       const assistantMsg: ChatMessage = {
         id: `a_${Date.now()}`,
@@ -210,6 +221,7 @@ export function DocumentAskPanel({
         onFocusCitation(firstGrounded);
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       const errText = err instanceof Error ? err.message : t('askAiErrorFallback');
       setMessages((prev) => [
         ...prev,
@@ -222,7 +234,10 @@ export function DocumentAskPanel({
         },
       ]);
     } finally {
-      setAsking(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        setAsking(false);
+      }
     }
   };
 
@@ -247,7 +262,7 @@ export function DocumentAskPanel({
         {messages.length > 0 && (
           <button
             type="button"
-            onClick={() => setMessages([])}
+            onClick={clearChat}
             className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 transition cursor-pointer shrink-0"
             title={t('askAiClearChat')}
           >

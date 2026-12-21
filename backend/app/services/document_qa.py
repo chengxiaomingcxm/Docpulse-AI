@@ -18,6 +18,7 @@ from typing import Any
 
 from app.config import settings
 from app.models import Document
+from app.services.demo_samples import DEMO_CATALOG_BY_LANG
 from app.services.extractor import (
     _encode_image_base64,
     _safe_parse_json,
@@ -497,23 +498,13 @@ def _ask_with_custom(
 # Zero-Key Demo 问答引擎：覆盖中英商业样本 + 任意电子 PDF 检索 + 防幻觉拒答
 # =====================================================================
 
-def _detect_demo_doc_kind(doc: Document, parsed: ParsedDocument) -> tuple[str | None, str]:
-    """识别是否为内置中/英文商业样本，返回 (sample_kind, doc_lang)。"""
-    fname = (doc.filename or "").lower()
-    full_text = " ".join(parsed.full_text_by_page.values()).lower()
-
-    if "inv-2026-88412" in fname or "acme cloud solutions" in full_text:
-        return "invoice", "en"
-    if "msa_agreement_pacificlogistics" in fname or "msa-2026-ai-089" in full_text:
-        return "contract", "en"
-    if "alex_mercer" in fname or "alex.mercer.dev@example.com" in full_text:
-        return "resume", "en"
-    if "星辰云帆" in full_text or "25442000000189324102" in full_text:
-        return "invoice", "zh"
-    if "ht-2026-ai-0089" in full_text or "华东供应链管理集团" in full_text:
-        return "contract", "zh"
-    if "lin.zhiyuan@example.com" in full_text or "林知远" in full_text:
-        return "resume", "zh"
+def _detect_demo_doc_kind(doc: Document) -> tuple[str | None, str]:
+    """Only the server's sample loader sets is_demo_sample on a document."""
+    if doc.is_demo_sample:
+        for lang, catalog in DEMO_CATALOG_BY_LANG.items():
+            for kind, meta in catalog.items():
+                if doc.filename == meta["filename"]:
+                    return kind, lang
     return None, "en"
 
 
@@ -827,7 +818,7 @@ def _ask_with_demo(
     lang: str,
 ) -> QAResult:
     """内置免 Key 演示问答引擎：先命中商业样本专家规则，再走电子 PDF 文本检索，无依据时严格拒答。"""
-    sample_kind, doc_lang = _detect_demo_doc_kind(doc, parsed)
+    sample_kind, doc_lang = _detect_demo_doc_kind(doc)
     if sample_kind:
         matched = _ask_demo_commercial_sample(sample_kind, doc_lang, question, lang)
         if matched is not None:

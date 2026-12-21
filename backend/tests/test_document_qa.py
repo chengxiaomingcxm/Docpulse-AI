@@ -66,3 +66,39 @@ def test_empty_question_is_rejected() -> None:
         res = client.post(f"/api/documents/{doc['id']}/ask", json={"question": ""})
 
         assert res.status_code == 422
+
+def test_uploaded_invoice_never_uses_sample_answers() -> None:
+    from io import BytesIO
+
+    from reportlab.pdfgen import canvas
+
+    with client_session() as client:
+        for filename, seller in [
+            ("Invoice_INV-2026-88412_Northstar.pdf", "Independent Vendor"),
+            ("ordinary.pdf", "ACME Cloud Solutions"),
+        ]:
+            buffer = BytesIO()
+            pdf = canvas.Canvas(buffer)
+            pdf.drawString(72, 720, seller)
+            pdf.drawString(72, 690, "Total amount due: $99.00")
+            pdf.save()
+            data = buffer.getvalue()
+            upload = client.post(
+                "/api/documents/upload",
+                files={"file": (filename, data, "application/pdf")},
+                data={"template_id": "tpl_invoice_cn", "provider": "demo"},
+            )
+            assert upload.status_code == 201, upload.text
+            path = f"/api/documents/{upload.json()['id']}"
+            try:
+                response = client.post(
+                    f"{path}/ask",
+                    json={"question": "What is the total amount due?", "provider": "demo", "lang": "en"},
+                )
+                assert response.status_code == 200, response.text
+                answer = response.json()
+                assert "13,824" not in answer["answer"], answer["answer"]
+                assert "$99.00" in answer["answer"]
+                assert any("$99.00" in c["quote"] for c in answer["citations"])
+            finally:
+                client.delete(path)
