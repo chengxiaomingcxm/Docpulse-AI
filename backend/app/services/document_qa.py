@@ -129,7 +129,8 @@ Strict Grounding & Anti-Hallucination Rules:
 2. NEVER fabricate or assume facts not supported by the document. If the document does NOT contain the answer, set "grounded": false, state clearly that the information is not found in this document, and return an empty "citations" array.
 3. For every factual claim supported by the document, include a citation in "citations" with an EXACT verbatim contiguous "quote" copied directly from the source text (do not paraphrase quotes) so our engine can draw visual bounding boxes on the PDF.
 4. Also compare against the extracted fields below if the user asks about discrepancies or verification.
-5. Provide 2 short, practical follow-up questions in "suggested_followups" in {reply_lang}.
+5. Use 1-5 citations, each quote 2-180 characters long.
+6. Provide 2 short, practical follow-up questions in "suggested_followups" in {reply_lang}.
 
 Extracted Structured Fields Context:
 {extracted_ctx or "(none)"}
@@ -210,6 +211,28 @@ def _normalize_citations(
     return normalized
 
 
+def _verified_citations(raw: Any, parsed: ParsedDocument) -> list[dict[str, Any]]:
+    """Verify every quote. Partial success could leave unsupported claims visible."""
+    if not parsed.has_text_layer or not isinstance(raw, list) or not 1 <= len(raw) <= 5:
+        return []
+    verified = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("quote"), str):
+            return []
+        quote = item["quote"].strip()
+        page = item.get("page")
+        if not 2 <= len(quote) <= 180 or type(page) is not int or not 1 <= page <= parsed.page_count:
+            return []
+        hit = locate_text_in_pdf(parsed, [quote], preferred_page=page, full_quote_only=True)
+        if hit is None or hit[0] != page:
+            return []
+        verified.append({
+            "index": len(verified) + 1, "page": page, "quote": quote,
+            "bbox": hit[1], "label": str(item.get("label") or f"Source {len(verified) + 1}"),
+        })
+    return verified
+
+
 def _parse_qa_payload(
     raw_text: str,
     parsed: ParsedDocument,
@@ -217,12 +240,18 @@ def _parse_qa_payload(
     model_name: str,
     prompt_tokens: int,
     completion_tokens: int,
+    lang: str = "en",
 ) -> QAResult:
     """解析 LLM JSON 响应并封装为标准 QAResult。"""
-    data = _safe_parse_json(raw_text)
-    answer = str(data.get("answer", "") or "").strip()
-    grounded = bool(data.get("grounded", True))
-    citations = _normalize_citations(data.get("citations", []), parsed)
+    try:
+        data = _safe_parse_json(raw_text)
+    except ValueError:
+        data = {}
+    answer = data.get("answer")
+    answer = answer.strip() if isinstance(answer, str) else ""
+    citations = []
+    if answer and data.get("grounded") is True:
+        citations = _verified_citations(data.get("citations"), parsed)
     followups_raw = data.get("suggested_followups", [])
     followups = [
         str(q).strip()
@@ -230,13 +259,17 @@ def _parse_qa_payload(
         if str(q).strip()
     ][:3]
 
-    if not answer:
-        answer = "No relevant information was found in this document."
-        grounded = False
+    if not citations:
+        followups = []
+        answer = (
+            "无法从文档文字核实回答，请查看原文或上传可搜索的 PDF。"
+            if lang == "zh" else
+            "I could not verify the answer against document text. Please check the original or upload a searchable PDF."
+        )
 
     return QAResult(
         answer=answer,
-        grounded=grounded and (len(citations) > 0 or grounded),
+        grounded=bool(citations),
         citations=citations,
         suggested_followups=followups,
         provider=provider,
@@ -301,6 +334,7 @@ def _ask_with_openai(
     return _parse_qa_payload(
         content,
         parsed,
+        lang=lang,
         provider="openai",
         model_name=model_name,
         prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
@@ -359,6 +393,7 @@ def _ask_with_gemini(
     return _parse_qa_payload(
         response.text or "{}",
         parsed,
+        lang=lang,
         provider="gemini",
         model_name=model_name,
         prompt_tokens=int(getattr(usage, "prompt_token_count", 0) or 0),
@@ -431,6 +466,7 @@ def _ask_with_claude(
     return _parse_qa_payload(
         "\n".join(text_parts) or "{}",
         parsed,
+        lang=lang,
         provider="claude",
         model_name=model_name,
         prompt_tokens=int(usage.get("input_tokens", 0) or 0),
@@ -487,6 +523,7 @@ def _ask_with_custom(
     return _parse_qa_payload(
         content,
         parsed,
+        lang=lang,
         provider="custom",
         model_name=model_name,
         prompt_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),

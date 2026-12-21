@@ -102,3 +102,49 @@ def test_uploaded_invoice_never_uses_sample_answers() -> None:
                 assert any("$99.00" in c["quote"] for c in answer["citations"])
             finally:
                 client.delete(path)
+
+
+
+def _model_result(changes=None, *, searchable=True):
+    import json
+
+    from app.services.document_qa import _parse_qa_payload
+    from app.services.pdf_parser import ParsedDocument, _PageLayout, _TextSegment
+
+    text = "Invoice total\nUSD 125.00"
+    segment = _TextSegment(text, [[10, 20, 30, 40]] * len(text))
+    parsed = ParsedDocument(
+        page_count=2, is_pdf=True, has_text_layer=searchable,
+        page_layouts={1: _PageLayout(1, text, [segment])} if searchable else {},
+    )
+    data = {"answer": "USD 125", "grounded": True,
+            "citations": [{"quote": "Invoice total USD 125.00", "page": 1, "bbox": [1, 1, 2, 2]}]}
+    data.update(changes or {})
+    if data["grounded"] is None:
+        del data["grounded"]
+    return _parse_qa_payload(json.dumps(data), parsed, "custom", "test", 1, 2)
+
+
+def test_model_quote_uses_document_coordinates() -> None:
+    result = _model_result()
+    assert result.grounded and result.answer == "USD 125"
+    assert result.citations[0]["bbox"] == [7.5, 17.5, 32.5, 42.5]
+
+
+def test_model_requires_explicit_boolean_true() -> None:
+    for flag in (None, False, "false", "true", 1):
+        result = _model_result({"grounded": flag})
+        assert not result.grounded and not result.citations and "125" not in result.answer
+
+
+def test_model_rejects_unverified_evidence() -> None:
+    good = {"page": 1, "quote": "USD 125.00"}
+    bad = {"page": 1, "quote": "USD 900.00", "bbox": [1, 2, 3, 4]}
+    for evidence in ([], [bad], [good, bad], [dict(good, page=2)], [{}], [good] * 6):
+        result = _model_result({"citations": evidence, "suggested_followups": ["USD 125"]})
+        assert not result.grounded and not result.citations
+        assert "125" not in result.answer and not result.suggested_followups
+
+
+def test_model_cannot_verify_image_only_source() -> None:
+    assert not _model_result(searchable=False).grounded

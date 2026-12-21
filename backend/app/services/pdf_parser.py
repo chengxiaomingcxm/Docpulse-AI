@@ -825,6 +825,8 @@ def locate_text_in_pdf(
     parsed: ParsedDocument,
     candidates: list[str],
     preferred_page: int | None = None,
+    *,
+    full_quote_only: bool = False,
 ) -> tuple[int, list[float]] | None:
     """
     在电子版 PDF 中精准查找文本对应的 (page, [ymin, xmin, ymax, xmax]) 坐标。
@@ -876,6 +878,10 @@ def locate_text_in_pdf(
                 norm = _find_first_layout_regex_hit(layout, cross_pat)
                 if norm is not None:
                     return pno, _pad_bbox(norm)
+
+    # 引用核验不能使用局部锚点或宽松子串回退。
+    if full_quote_only:
+        return None
 
     # 阶段 3：单栏段落内要求所有必要子句/首尾锚点按序命中
     for query in clean_candidates:
