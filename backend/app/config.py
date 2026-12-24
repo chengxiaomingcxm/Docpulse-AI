@@ -35,7 +35,7 @@ class Settings(BaseSettings):
 
     # Google Gemini 配置（BYOK：原生多模态 PDF/图片解析与 2D 坐标定位）
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # Anthropic Claude 配置（BYOK：长文档与合同条款多模态提取）
     anthropic_api_key: str = ""

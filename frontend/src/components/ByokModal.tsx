@@ -21,7 +21,7 @@ const PROVIDER_DEFAULTS: Record<
   },
   gemini: {
     label: 'Google Gemini Vision',
-    modelPlaceholder: 'gemini-2.5-flash (default)',
+    modelPlaceholder: 'gemini-3.5-flash-lite (default)',
     baseUrlPlaceholder: 'Managed by Google SDK',
     keyPlaceholder: 'AIza...',
   },

@@ -4,6 +4,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from app.seed import BOL_FIELDS
+from app.services.bol import containers_match
 
 
 from app.services.quantities import UNITS, parse_quantity, number as number
@@ -56,6 +57,8 @@ def build_ledger(docs, draft):
         fields["package_unit"] = unit
         units.add(unit)
         containers = fields.get("container_numbers")
+        if not containers_match(containers, fields["container_count"]):
+            append_text(issues, [doc.filename, "柜号缺失、重复或数量与柜数不符", "核对续页，柜数按单据计入"])
         if isinstance(containers, list):
             fields["container_numbers"] = ", ".join(map(str, containers))
         status = "已批准" if doc.status == "approved" else "待复核"

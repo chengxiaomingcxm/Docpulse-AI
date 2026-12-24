@@ -265,7 +265,7 @@ Return strict JSON only:
         raw_text = comp.choices[0].message.content or "{}"
 
     elif provider == "gemini":
-        from google import genai
+        from app.services.gemini import gemini_client
         from google.genai import types
         from PIL import Image
 
@@ -278,7 +278,7 @@ Return strict JSON only:
             (runtime_byok.model if runtime_byok and runtime_byok.has_provider("gemini") and runtime_byok.model else None)
             or settings.gemini_model
         )
-        client = genai.Client(api_key=api_key)
+        client = gemini_client(api_key)
         contents: list[Any] = [prompt]
         img_obj = Image.open(first_img) if first_img else None
         try:

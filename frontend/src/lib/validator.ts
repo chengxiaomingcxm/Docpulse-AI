@@ -203,7 +203,14 @@ export function evaluateValidationRules(
       const val = String(byKey[key]?.value ?? '').trim();
       const involved = [key];
       let passed = !!val;
-      if (key !== 'bl_number') {
+      if (key === 'container_numbers') {
+        involved.push('container_count');
+        const raw = String(byKey.container_count?.value ?? '').trim().toUpperCase();
+        const ids = (val.toUpperCase().match(/(?<![A-Z0-9])[A-Z]{4}[ -]?\d{7}(?![A-Z0-9])/g) ?? [])
+          .map(id => id.replace(/[ -]/g, ''));
+        const count = Number(raw.replace(/(?:CONTAINERS?|柜)\.?$/, '').replace(/,/g, '').trim());
+        passed = raw ? ids.length === count && new Set(ids).size === count : !val;
+      } else if (key !== 'bl_number') {
         const match = /^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([A-Z.³3\u4e00-\u9fff ]*)$/.exec(val.toUpperCase());
         const suffix = match?.[3].replace(/[. ]/g, '') ?? '';
         const aliases = rule.aliases ?? {};

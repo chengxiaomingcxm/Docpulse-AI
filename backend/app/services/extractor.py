@@ -305,6 +305,8 @@ def _normalize_fields_output(
         value = raw.get("value", "")
         if value is None:
             value = ""
+        elif key == "container_numbers" and isinstance(value, list):
+            value = ", ".join(map(str, value))
         elif not isinstance(value, (str, int, float)):
             value = json.dumps(value, ensure_ascii=False)
 
@@ -337,6 +339,9 @@ def _normalize_fields_output(
                 "modified": False,
             }
         )
+    if getattr(template, "id", "") == "tpl_bill_of_lading":
+        from app.services.bol import normalize_bol
+        normalize_bol(normalized)
     return normalized
 
 
@@ -357,11 +362,11 @@ def _extract_with_gemini(
             "尚未配置 GEMINI_API_KEY。请在顶部 BYOK 弹窗临时填写或配置 backend/.env，或先切换为「内置演示模式」。"
         )
 
-    from google import genai
+    from app.services.gemini import gemini_client
     from google.genai import types
     from PIL import Image
 
-    client = genai.Client(api_key=api_key)
+    client = gemini_client(api_key)
 
     schema_desc = _build_schema_instructions(template)
     prompt = f"""{template.system_prompt or "你是一位专业的企业文档结构化提取专家。"}

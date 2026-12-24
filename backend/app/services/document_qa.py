@@ -2,7 +2,7 @@
 
 支持全部 5 种 Model-Agnostic / BYOK 引擎：
 - OpenAI Vision (GPT-4o / GPT-4o-mini)
-- Google Gemini Vision (gemini-2.5-flash)
+- Google Gemini Vision (gemini-3.5-flash-lite)
 - Anthropic Claude Vision (Messages API via httpx)
 - Custom / Self-Hosted OpenAI-Compatible (Ollama / vLLM / Azure / optional low-cost)
 - Built-in Zero-Key Demo Engine（中英商业样本意图问答 + 任意电子 PDF 原文检索 + 防幻觉拒答）
@@ -361,11 +361,11 @@ def _ask_with_gemini(
             "GEMINI_API_KEY is not configured. Configure a session key via BYOK Settings, add it to backend/.env, or switch to Built-in Demo Mode."
         )
 
-    from google import genai
+    from app.services.gemini import gemini_client
     from google.genai import types
     from PIL import Image
 
-    client = genai.Client(api_key=api_key)
+    client = gemini_client(api_key)
     prompt = _build_qa_prompt(doc, parsed, question, history, lang)
     contents: list[Any] = [prompt]
     images_to_close: list[Image.Image] = []

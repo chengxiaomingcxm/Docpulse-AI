@@ -31,7 +31,9 @@ def test_ledger():
     assert ws["N2"].value == 20
     assert "SUM(M2:M6)" in ws["M7"].value
     assert ws["L8"].value == "CTNS"
-    assert wb["复核记录"].max_row == 3
+    issues = list(wb["复核记录"].values)[1:]
+    assert sum("柜号缺失" in row[1] for row in issues) == 5
+    assert sum(row[2] == "已排除" for row in issues) == 2
 
 
 def test_real_units():

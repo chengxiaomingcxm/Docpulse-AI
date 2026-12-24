@@ -218,7 +218,11 @@ def evaluate_validation_rules(
             val = str(by_key.get(key, {}).get("value") or "").strip()
             involved = [key]
             passed = bool(val)
-            if key != "bl_number":
+            if key == "container_numbers":
+                from app.services.bol import containers_match
+                involved.append("container_count")
+                passed = containers_match(val, by_key.get("container_count", {}).get("value"))
+            elif key != "bl_number":
                 qty, suffix = parse_quantity(val, key)
                 passed = not val or qty is not None
                 if key == "package_count":

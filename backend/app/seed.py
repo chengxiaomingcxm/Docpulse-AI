@@ -339,6 +339,7 @@ BUILTIN_TEMPLATES.append({
             ("bl_number", "请填写提单号", "Enter the B/L number"),
             ("gross_weight_kg", "请核对毛重及单位（KG）", "Check gross weight and unit"),
             ("volume_cbm", "请核对体积及单位（CBM）", "Check volume and unit"),
+            ("container_numbers", "请核对所有续页，柜号应无重复且数量与柜数相符", "Check all pages: unique container IDs must match the count"),
             ("container_count", "请填写整数柜数", "Check container count"),
             ("package_count", "请核对包装件数与包装单位是否一致", "Check package count and unit"),
         ]
@@ -348,7 +349,13 @@ BUILTIN_TEMPLATES.append({
     "system_prompt": ("按整票提单提取，优先使用整票合计，不重复累加分柜明细。"
                       "区分柜数和包装件数，保留包装单位如 DRUMS、TANKS、CTNS。"
                       "柜号排除封条号。毛重统一为千克，体积统一为立方米。"
-                      "数量仅返回数字，单位不明或缺失留空，禁止推测。"),
+                      "数量仅返回数字，单位不明或缺失留空，禁止推测。"
+                      "逐页查找集装箱号，包括续页、附件和分柜表。合并所有页的真实柜号，按出现顺序去重，"
+                      "保留前导零，英文逗号和空格分隔。核对柜数，少号就重查每一页，不得推算补号。"
+                      "船名和航次必须分栏，即使原文印在同一行也要拆开，航次去掉 V. 前缀，保留方向字母。"
+                      "发货人、收货人、通知人仅填完整公司名或指示抬头，不含地址、电话、税号、联系人。"
+                      "品名仅填商品名，排除浓度、包装说明和危险品条款。港口只写港名，不附国家。"
+                      "包装单位保留 ISO TANKS 等完整规格。装船日期用 YYYY-MM-DD。"),
     "fields_schema": [
         dict(key=k, label=v, description=v, required=k=="bl_number",
              field_type="number" if k.endswith(("_count","_kg","_cbm")) else "date" if k=="shipped_date" else "text")
@@ -375,6 +382,12 @@ def seed_builtin_templates(db: Session) -> None:
                 )
             )
         else:
+            if item["id"] == "tpl_bill_of_lading" and existing.is_builtin:
+                ids = {rule.get("id") for rule in existing.validation_rules or []}
+                existing.validation_rules = [*(existing.validation_rules or []),
+                    *(rule for rule in item["validation_rules"] if rule["id"] not in ids)]
+                if existing.system_prompt == item["system_prompt"].split("逐页查找")[0]:
+                    existing.system_prompt = item["system_prompt"]
             # 幂等升级：为老数据库中的内置模板补全 validation_rules 和发票 line_items
             if not existing.validation_rules and item.get("validation_rules"):
                 existing.validation_rules = item["validation_rules"]

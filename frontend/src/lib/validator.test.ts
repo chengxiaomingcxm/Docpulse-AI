@@ -260,3 +260,13 @@ it('blocks invalid B/L quantities and conflicting package units before approval'
   ]);
   expect(results.map(r => r.passed)).toEqual([false, false, false, true]);
 });
+
+it('requires distinct container numbers matching the declared count', () => {
+  const rules: ValidationRule[] = [{ id: 'idCount', type: 'bol', field_key: 'container_numbers' }];
+  const check = (ids: string) => evaluateValidationRules(rules, [
+    field('container_count', '2'), field('container_numbers', ids),
+  ])[0].passed;
+  expect(check('ABCU1234567')).toBe(false);
+  expect(check('ABCU1234567, abcu 1234567')).toBe(false);
+  expect(check('ABCU1234567, XYZU 7654321')).toBe(true);
+});
