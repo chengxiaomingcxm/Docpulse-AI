@@ -140,3 +140,14 @@ class WebhookLog(Base):
     success: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     response_excerpt: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BatchItem(Base):
+    """Keep the registration even after deletion to prevent replay."""
+    __tablename__ = "batch_items"
+
+    batch_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(36), unique=True)
+    starts: Mapped[int] = mapped_column(Integer, default=0)
+    gemini_requests: Mapped[int] = mapped_column(Integer, default=0)

@@ -21,7 +21,7 @@ import { getByokHeaders } from './byok';
 
 async function parseErrorMessage(res: Response): Promise<string> {
   try {
-    const data = await res.json();
+    const data = await res.clone().json();
     if (typeof data?.detail === 'string') return data.detail;
     return JSON.stringify(data);
   } catch {
@@ -71,6 +71,21 @@ export const api = {
       body: form,
     });
   },
+
+  uploadBatch: async (id: string, files: File[], templateId: string, provider: SelectableProvider) => {
+    const session = await fetch('/api/documents/session/start', { cache: 'no-store' });
+    if (!session.ok) throw new Error(await parseErrorMessage(session));
+    const form = new FormData();
+    for (const file of files) form.append('files', file);
+    form.append('template_id', templateId);
+    form.append('provider', provider);
+    return request<{ batch_id: string }>(`/api/documents/batch/${id}`, { method: 'POST', body: form });
+  },
+
+  batchProgress: (id: string) =>
+    request<(DocumentJobStatus & { starts: number; gemini_requests: number })[]>(
+      `/api/documents/batch/${id}/progress`, { cache: 'no-store' }
+    ),
 
   uploadDocumentAsync: (file: File, templateId: string, provider: SelectableProvider) => {
     const form = new FormData();

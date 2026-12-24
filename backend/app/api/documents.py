@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import shutil
@@ -23,13 +24,15 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import storage_root
 from app.database import SessionLocal, get_db
-from app.models import Document, Extraction, Template
+from app.services.gemini import request_counter
+from app.models import BatchItem, Document, Extraction, Template
 from app.schemas import (
     DemoSampleInfo,
     DocumentAskRequest,
@@ -475,17 +478,60 @@ async def upload_and_extract_document(
     return _load_document_detail(db, doc.id)
 
 
-@router.post("/upload-async", status_code=status.HTTP_202_ACCEPTED)
-async def upload_document_async(
-    request: Request,
-    background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
-    template_id: str = Form("auto"),
-    provider: str = Form("auto"),
-    db: Session = Depends(get_db),
-    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
-) -> dict[str, Any]:
-    """异步上传文档：立即返回任务 ID，后台分步执行渲染、自动分类、提取与校验。"""
+@router.get("/session/start")
+def start_session():
+    return {"ready": True}
+
+
+def _batch_rows(db, batch_id):
+    return db.scalars(select(BatchItem).where(
+        BatchItem.batch_id == batch_id
+    ).order_by(BatchItem.position)).all()
+
+
+@router.get("/batch/{batch_id}/progress")
+def batch_progress(batch_id: str, db: Session = Depends(get_db)):
+    rows = _batch_rows(db, batch_id)
+    if not rows:
+        raise HTTPException(404, "未找到批次，请确认文件是否传完或演示会话是否已过期")
+    return [
+        dict(_job_status(doc), starts=row.starts, gemini_requests=row.gemini_requests)
+        for row, doc in db.execute(
+            select(BatchItem, Document).join(Document, Document.id == BatchItem.document_id)
+            .options(joinedload(Document.template))
+            .where(BatchItem.batch_id == batch_id).order_by(BatchItem.position)
+        )
+    ]
+
+
+async def _batch_job(limit, engine, doc_id, *args):
+    with SessionLocal(bind=engine) as db:
+        claimed = db.execute(update(BatchItem).where(
+            BatchItem.document_id == doc_id, BatchItem.starts == 0
+        ).values(starts=1))
+        db.commit()
+        if not claimed.rowcount:
+            return
+
+    def count_request():
+        with SessionLocal(bind=engine) as db:
+            db.execute(update(BatchItem).where(
+                BatchItem.document_id == doc_id
+            ).values(gemini_requests=BatchItem.gemini_requests + 1))
+            db.commit()
+
+    token = request_counter.set(count_request)
+    try:
+        await _limited_job(limit, engine, doc_id, *args)
+    finally:
+        request_counter.reset(token)
+
+
+async def _run_batch(limit, engine, jobs):
+    await asyncio.gather(*(_batch_job(limit, engine, *job) for job in jobs))
+
+
+def _upload_template(db, template_id):
     req_tpl_id = (template_id or "auto").strip()
     is_auto_route = req_tpl_id.lower() == "auto"
 
@@ -501,6 +547,10 @@ async def upload_document_async(
         if not template:
             raise HTTPException(status_code=404, detail=f"提取模板不存在: {req_tpl_id}")
 
+    return req_tpl_id, template
+
+
+async def _stage_upload(db, file, template, provider, paths):
     original_name = Path(file.filename or "document.pdf").name
     ext = Path(original_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -509,7 +559,7 @@ async def upload_document_async(
             detail=f"不支持的文件格式 ({ext})，目前支持 PDF / PNG / JPG / WEBP",
         )
 
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(MAX_FILE_SIZE_BYTES + 1)
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="上传文件不能为空")
     if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
@@ -517,6 +567,7 @@ async def upload_document_async(
 
     doc_id = f"doc_{uuid.uuid4().hex}"
     saved_path = storage_root() / "uploads" / f"{doc_id}{ext}"
+    paths.append(saved_path)
     saved_path.write_bytes(raw_bytes)
     content_type = file.content_type or ("application/pdf" if ext == ".pdf" else "image/png")
 
@@ -534,6 +585,58 @@ async def upload_document_async(
         job_progress=10,
     )
     db.add(doc)
+    return doc, (doc_id, saved_path, content_type, original_name)
+
+
+@router.post("/batch/{batch_id}", status_code=202)
+async def upload_batch(
+    batch_id: str, request: Request, background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...), template_id: str = Form("auto"),
+    provider: str = Form("auto"), db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
+):
+    if not re.fullmatch("[0-9a-f]{32}", batch_id) or not 1 <= len(files) <= 50:
+        raise HTTPException(400, "批次编号无效或文件超过 50 份")
+    if _batch_rows(db, batch_id):
+        return {"batch_id": batch_id}
+    req_tpl_id, template = _upload_template(db, template_id)
+    paths, jobs = [], []
+    committed = False
+    try:
+        for pos, file in enumerate(files):
+            doc, job = await _stage_upload(db, file, template, provider, paths)
+            db.add(BatchItem(batch_id=batch_id, position=pos, document_id=doc.id))
+            jobs.append((*job, req_tpl_id, provider, runtime_byok))
+        db.commit()
+        committed = True
+    except IntegrityError:
+        db.rollback()
+        if not _batch_rows(db, batch_id):
+            raise
+        return {"batch_id": batch_id}
+    finally:
+        if not committed:
+            for path in paths:
+                path.unlink(missing_ok=True)
+    background_tasks.add_task(_run_batch, request.app.state.job_limit, db.get_bind(), jobs)
+    return {"batch_id": batch_id}
+
+
+@router.post("/upload-async", status_code=status.HTTP_202_ACCEPTED)
+async def upload_document_async(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    template_id: str = Form("auto"),
+    provider: str = Form("auto"),
+    db: Session = Depends(get_db),
+    runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
+) -> dict[str, Any]:
+    """异步上传文档：立即返回任务 ID，后台分步执行渲染、自动分类、提取与校验。"""
+    req_tpl_id, template = _upload_template(db, template_id)
+    _, (doc_id, saved_path, content_type, original_name) = await _stage_upload(
+        db, file, template, provider, []
+    )
     db.commit()
 
     _set_job_progress(doc_id, "rendering", 10, "Queued for processing", db=db)
@@ -574,6 +677,11 @@ def get_document_job_status(
     if not doc:
         raise HTTPException(status_code=404, detail="文档记录不存在")
 
+    return _job_status(doc)
+
+
+def _job_status(doc):
+    document_id = doc.id
     mem = _ASYNC_JOB_PROGRESS.get(document_id)
     if doc.status == "failed":
         stage, progress = "failed", 100

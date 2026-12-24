@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./lib/api', () => ({ api: {
   getSystemStatus: async () => ({}), listTemplates: async () => [],
   getDemoCatalog: async () => [], listDocuments: async () => [],
-  getAnalyticsOverview: async () => ({}), getDocumentStatus: mocks.status,
-  uploadDocumentAsync: mocks.upload,
+  getAnalyticsOverview: async () => ({}), batchProgress: mocks.status,
+  uploadBatch: mocks.upload,
 } }));
 vi.mock('./components/Header', () => ({ Header: () => null }));
 vi.mock('./components/IntakeView', () => ({ IntakeView: (props: unknown) => {
@@ -30,21 +30,23 @@ it('recovers accepted jobs after remount without re-uploading files', async () =
   const host = document.createElement('div');
   let root = createRoot(host);
   const files = Array.from({length: 20}, (_,i) => new File(['test'], String(i)));
-  mocks.upload.mockImplementation(async (file: File) => ({ document_id: 'doc_' + file.name, progress: 10 }));
-  mocks.status.mockImplementation(async (id: string) => ({ filename: id, stage: 'rendering', progress: 20 }));
+  const rows = files.map(file => ({ document_id: 'doc_' + file.name, filename: file.name }));
+  mocks.upload.mockImplementation(async (id: string) => {
+    expect(sessionStorage.getItem('docpulse.batch.v2')).toBe(id);
+  });
+  mocks.status.mockResolvedValue(rows.map(r => ({ ...r, stage: 'rendering', progress: 20 })));
   try {
     await act(() => root.render(createElement(App)));
     await act(async () => { await props().onUploadFiles(files, 'tpl_bill_of_lading', 'demo'); });
-    expect(JSON.parse(sessionStorage.getItem('docpulse.batch')!)).toHaveLength(20);
+    expect(props().batchQueue).toHaveLength(20);
+    expect(mocks.upload.mock.calls[0][1]).toEqual(files);
     await act(() => root.unmount());
-    mocks.status.mockImplementation(async (id: string) => ({
-      filename: id, stage: 'completed', progress: 100, status: 'reviewing',
-    }));
+    mocks.status.mockResolvedValue(rows.map(r => ({ ...r, stage: 'completed', progress: 100 })));
     root = createRoot(host);
     await act(() => root.render(createElement(App)));
     expect(props().batchQueue).toHaveLength(20);
     expect(props().batchQueue.every((q: BatchUploadItem) => q.status === 'done')).toBe(true);
-    expect(mocks.upload).toHaveBeenCalledTimes(20);
+    expect(mocks.upload).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());
     sessionStorage.clear();

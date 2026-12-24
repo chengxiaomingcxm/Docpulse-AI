@@ -43,14 +43,22 @@ function App() {
   const [wakingUp, setWakingUp] = useState(false);
   const [wakeupAttempt, setWakeupAttempt] = useState(0);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
-  const [batchQueue, setBatchQueue] = useState<BatchUploadItem[]>(() => {
+  const [batchId, setBatchId] = useState(() => {
     try {
-      const ids: string[] = JSON.parse(sessionStorage.getItem('docpulse.batch') ?? '[]');
-      return ids.filter(id => /^doc_[a-z0-9]+$/.test(id)).map(id => ({
-        id, documentId: id, filename: id, status: 'uploading' as const,
-      }));
-    } catch { return []; }
+      const id = sessionStorage.getItem('docpulse.batch.v2') ?? '';
+      return /^[a-f0-9]{32}$/.test(id) ? id : '';
+    } catch { return ''; }
   });
+  const [sending, setSending] = useState(false);
+  const [batchQueue, setBatchQueue] = useState<BatchUploadItem[]>([]);
+  const [retryBatch, setRetryBatch] = useState(0);
+  const [batchNotice, setBatchNotice] = useState('');
+  const clearBatch = () => {
+    try { sessionStorage.removeItem('docpulse.batch.v2'); } catch { /* private mode */ }
+    setBatchId('');
+    setBatchQueue([]);
+    setBatchNotice('');
+  };
   const [reExtracting, setReExtracting] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -125,42 +133,50 @@ function App() {
     };
   }, [loadWorkspaceData]);
 
-  // Store only accepted IDs. Names, errors and credentials are never cached here.
-  const acceptedIds = batchQueue.flatMap(q => q.documentId ? [q.documentId] : []).join(',');
   useEffect(() => {
-    try {
-      sessionStorage.setItem('docpulse.batch', JSON.stringify(acceptedIds ? acceptedIds.split(',') : []));
-    } catch { /* Session storage may be disabled. */ }
-  }, [acceptedIds]);
+    if (!sending) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [sending]);
 
-  const tracking = batchQueue.some(q => q.status === 'uploading' && q.documentId);
-  const batchRef = useRef(batchQueue);
-  useEffect(() => { batchRef.current = batchQueue; }, [batchQueue]);
+  // Remounts only read the server manifest, including when the POST response was lost.
   useEffect(() => {
-    if (!tracking) return;
+    if (!batchId || sending) return;
     let cancelled = false;
     let timer: number;
+    let failures = 0;
     const poll = async () => {
-      const pending = batchRef.current.filter(q => q.documentId && q.status === 'uploading');
-      for (let i = 0; i < pending.length && !cancelled; i += 5) {
-        await Promise.all(pending.slice(i, i + 5).map(async item => {
-          const st = await api.getDocumentStatus(item.documentId!).catch(() => null);
-          if (cancelled) return;
-          setBatchQueue(items => items.map(q => {
-            if (q.id !== item.id) return q;
-            if (!st) return { ...q, status: 'error', error: locale === 'zh' ? '查询失败，请刷新' : 'Refresh to retry' };
-            return { ...q, filename: st.filename, templateId: st.template_id, progress: st.progress,
-              routedTemplateName: st.template_name, autoClassified: st.auto_classified,
-              status: st.status === 'failed' ? 'error' : st.stage === 'completed' ? 'done' : 'uploading',
-              error: st.error_message ?? undefined };
-          }));
-        }));
+      try {
+        const rows = await api.batchProgress(batchId);
+        if (cancelled) return;
+        failures = 0;
+        setBatchNotice('');
+        setBatchQueue(rows.map(st => ({
+          id: st.document_id, documentId: st.document_id, filename: st.filename,
+          templateId: st.template_id, progress: st.progress, starts: st.starts,
+          geminiRequests: st.gemini_requests,
+          routedTemplateName: st.template_name, autoClassified: st.auto_classified,
+          status: st.status === 'failed' ? 'error' : st.stage === 'completed' ? 'done' : 'uploading',
+          error: st.error_message ?? undefined,
+        })));
+        if (rows.every(st => st.stage === 'completed' || st.stage === 'failed')) return;
+      } catch (err) {
+        if (cancelled) return;
+        if (++failures >= 5) {
+          setBatchNotice((err instanceof Error ? err.message : '') +
+            (locale === 'zh' ? '。未重新提交，请刷新重查或清空队列。' : ' No resubmission. Refresh or clear queue.'));
+          setBatchQueue(items => items.map(item => item.status === 'uploading'
+            ? { ...item, status: 'unknown' } : item));
+          return;
+        }
+        setBatchNotice(locale === 'zh' ? '暂时无法获取进度，正在重试…' : 'Retrying progress check…');
       }
-      if (!cancelled) timer = window.setTimeout(poll, 1800);
+      if (!cancelled) timer = window.setTimeout(poll, 1500);
     };
     void poll();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [tracking, locale]);
+  }, [batchId, sending, locale, retryBatch]);
 
   const batchFinished = batchQueue.length > 0 && batchQueue.every(q => ['done', 'error'].includes(q.status));
   useEffect(() => {
@@ -221,29 +237,21 @@ function App() {
       return;
     }
 
-    const queueItems: BatchUploadItem[] = files.map((file, idx) => ({
-      id: `${Date.now()}_${idx}_${file.name}`,
-      filename: file.name,
-      status: 'queued',
-    }));
-    setBatchQueue(queueItems);
-
-    let next = 0;
-    const submit = async () => {
-      while (next < files.length) {
-        const i = next++;
-        const update = (patch: Partial<BatchUploadItem>) => setBatchQueue(items =>
-          items.map(q => q.id === queueItems[i].id ? { ...q, ...patch } : q));
-        update({ status: 'uploading' });
-        try {
-          const accepted = await api.uploadDocumentAsync(files[i], templateId, provider);
-          update({ documentId: accepted.document_id, progress: accepted.progress });
-        } catch (err) {
-          update({ status: 'error', error: err instanceof Error ? err.message : t('errUploadFailed') });
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(3, files.length) }, submit));
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      n => n.toString(16).padStart(2, '0')).join('');
+    try { sessionStorage.setItem('docpulse.batch.v2', id); }
+    catch { setErrorMessage(locale === 'zh' ? '浏览器存储不可用，刷新后无法恢复队列' : 'Storage disabled. Keep this tab open.'); }
+    setSending(true);
+    setBatchId(id);
+    setBatchNotice('');
+    setBatchQueue(files.map((file, i) => ({ id: String(i), filename: file.name, status: 'uploading' })));
+    try {
+      await api.uploadBatch(id, files, templateId, provider);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : t('errUploadFailed'));
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleLoadDemo = async (sampleKey: string, provider: SelectableProvider) => {
@@ -478,16 +486,16 @@ function App() {
         </div>
       )}
 
-      {errorMessage && (
+      {(errorMessage || batchNotice) && (
         <div className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 text-xs text-rose-700 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
+            <span>{[errorMessage, batchNotice].filter(Boolean).join(' ')}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void loadWorkspaceData()}
+              onClick={() => batchNotice ? setRetryBatch(n => n + 1) : void loadWorkspaceData()}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-700 hover:bg-rose-100 font-medium cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
@@ -495,7 +503,7 @@ function App() {
             </button>
             <button
               type="button"
-              onClick={() => setErrorMessage(null)}
+              onClick={() => { setErrorMessage(null); setBatchNotice(''); }}
               className="p-1 rounded hover:bg-rose-100 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -553,7 +561,7 @@ function App() {
           batchQueue={batchQueue}
           exporting={exporting}
           onUploadFiles={handleUploadFiles}
-          onClearBatchQueue={() => setBatchQueue([])}
+          onClearBatchQueue={clearBatch}
           onLoadDemo={handleLoadDemo}
           onOpenDocument={handleOpenDocument}
           onDeleteDocument={handleDeleteDocument}

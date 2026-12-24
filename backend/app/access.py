@@ -87,12 +87,21 @@ class DemoSessions:
         key = request.cookies.get(cookie)
         probe = not key and request.url.path == "/api/health"
         if probe:
-            key = "health-probe"
+            key = ("health-probe",)
+        elif key and key not in self.sessions and request.url.path not in {
+            "/", "/index.html", "/api/documents/session/start",
+        }:
+            from starlette.responses import JSONResponse
+            return await JSONResponse(
+                {"detail": "演示会话已过期，请刷新页面。临时数据已失效。"}, 409,
+                headers={"Cache-Control": "no-store"},
+            )(request.scope, receive, send)
         fresh = key not in self.sessions
         if fresh:
             if len(self.sessions) >= 512:
                 return await Response("Demo busy", 503)(request.scope, receive, send)
-            key = secrets.token_urlsafe(32)
+            if not probe:
+                key = secrets.token_urlsafe(32)
             self.sessions[key] = dict(active=0, last=now, engine=None)
         record = self.sessions[key]
 

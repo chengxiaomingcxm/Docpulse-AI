@@ -170,9 +170,11 @@ export interface DocumentJobStatus {
 }
 
 export interface BatchUploadItem {
+  starts?: number;
+  geminiRequests?: number;
   id: string;
   filename: string;
-  status: 'queued' | 'uploading' | 'done' | 'error';
+  status: 'queued' | 'uploading' | 'done' | 'error' | 'unknown';
   documentId?: string;
   progress?: number;
   routedTemplateName?: string;

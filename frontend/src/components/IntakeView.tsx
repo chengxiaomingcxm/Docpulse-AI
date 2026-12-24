@@ -494,7 +494,10 @@ export function IntakeView({
                 )}
               </div>
 
-              {batchQueue.some(q => !q.documentId && q.status !== 'error') && (
+              {batchQueue.every(q => q.documentId) && (
+                <p className="text-xs text-emerald-800">{locale === 'zh' ? '整批已接收，可刷新查看进度' : 'Batch received. Safe to refresh.'}</p>
+              )}
+              {batchQueue.some(q => !q.documentId && q.status === 'uploading') && (
                 <p className="text-xs text-amber-800">{locale === 'zh' ? '文件传输中，请勿刷新。服务器接收后可刷新查看后台进度。' : 'Keep this tab open until uploads finish.'}</p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -520,7 +523,13 @@ export function IntakeView({
                         <div className="font-medium text-slate-800 truncate">
                           {item.filename}
                         </div>
+                        {item.documentId && (
+                          <div className="text-[11px] text-slate-600" title={item.documentId}>
+                            #{item.documentId.slice(-8)} · {locale === 'zh' ? '执行' : 'Runs'} {item.starts} · Gemini HTTP {item.geminiRequests}
+                          </div>
+                        )}
                         <div className="text-[10px] text-slate-500 truncate">
+                          {item.status === 'unknown' && (locale === 'zh' ? '进度未知，刷新重查' : 'Refresh to check progress')}
                           {item.status === 'queued' && t('batchStatusQueued')}
                           {item.status === 'uploading' && (item.documentId ? (locale === 'zh' ? '后台处理 ' : 'Processing ') + (item.progress ?? 0) + '%' : t('batchStatusUploading'))}
                           {item.status === 'done' &&
