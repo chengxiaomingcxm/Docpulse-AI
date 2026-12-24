@@ -1,8 +1,9 @@
-"""预置 3 套高频商业提取模板（财务发票、商业合同、候选人简历）。"""
+"""内置商业文档及海运提单提取模板。"""
 
 from sqlalchemy.orm import Session
 
 from app.models import Template
+from app.services.quantities import UNITS
 
 
 BUILTIN_TEMPLATES = [
@@ -318,6 +319,42 @@ BUILTIN_TEMPLATES = [
         ],
     },
 ]
+
+
+BOL_FIELDS = {
+    "bl_number": "提单号", "shipper": "发货人", "consignee": "收货人",
+    "notify_party": "通知人", "vessel": "船名", "voyage": "航次",
+    "port_of_loading": "装货港", "port_of_discharge": "卸货港",
+    "container_numbers": "集装箱号（逗号分隔）", "container_count": "集装箱数",
+    "package_count": "包装件数", "package_unit": "包装单位",
+    "gross_weight_kg": "毛重 (KG)", "volume_cbm": "体积 (CBM)",
+    "goods_description": "货物名称", "shipped_date": "装船日期",
+}
+
+BUILTIN_TEMPLATES.append({
+    "validation_rules": [
+        dict(id="bol_"+key, type="bol", field_key=key, severity="error",
+             name_zh=zh, name_en=en, aliases=UNITS if key=="package_count" else {})
+        for key, zh, en in [
+            ("bl_number", "请填写提单号", "Enter the B/L number"),
+            ("gross_weight_kg", "请核对毛重及单位（KG）", "Check gross weight and unit"),
+            ("volume_cbm", "请核对体积及单位（CBM）", "Check volume and unit"),
+            ("container_count", "请填写整数柜数", "Check container count"),
+            ("package_count", "请核对包装件数与包装单位是否一致", "Check package count and unit"),
+        ]
+    ],
+    "id": "tpl_bill_of_lading", "name": "海运提单 / Bill of Lading",
+    "category": "logistics", "description": "海运提单、柜号、包装件数、毛重和体积",
+    "system_prompt": ("按整票提单提取，优先使用整票合计，不重复累加分柜明细。"
+                      "区分柜数和包装件数，保留包装单位如 DRUMS、TANKS、CTNS。"
+                      "柜号排除封条号。毛重统一为千克，体积统一为立方米。"
+                      "数量仅返回数字，单位不明或缺失留空，禁止推测。"),
+    "fields_schema": [
+        dict(key=k, label=v, description=v, required=k=="bl_number",
+             field_type="number" if k.endswith(("_count","_kg","_cbm")) else "date" if k=="shipped_date" else "text")
+        for k,v in BOL_FIELDS.items()
+    ],
+})
 
 
 def seed_builtin_templates(db: Session) -> None:

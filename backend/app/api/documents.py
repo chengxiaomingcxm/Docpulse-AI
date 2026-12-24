@@ -10,9 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import re
 from fastapi import (
     APIRouter,
     BackgroundTasks,
+    Request,
     Depends,
     File,
     Form,
@@ -22,9 +24,10 @@ from fastapi import (
     status,
 )
 from sqlalchemy import select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import PAGES_DIR, UPLOADS_DIR
+from app.config import storage_root
 from app.database import SessionLocal, get_db
 from app.models import Document, Extraction, Template
 from app.schemas import (
@@ -48,6 +51,12 @@ from app.services.extractor import LOW_CONFIDENCE_THRESHOLD, extract_document_fi
 from app.services.pdf_parser import load_parsed_document_for_qa, parse_and_render_document
 from app.services.runtime_byok import RuntimeBYOK, extract_runtime_byok
 from app.services.validator import evaluate_validation_rules
+
+
+def _safe_error(exc):
+    text = re.sub(r"(?i)bearer\s+[^\s,\x22']+", "Bearer ***", str(exc))
+    text = re.sub(r"(?i)(bearer\s+|(?:api[_-]?key|key|token|authorization)[\x22' ]*[:=]\s*[\x22']*)[^&\s\x22',]+", r"\1***", text)
+    return re.sub(r"(?:sk-|AIza)[\w-]{12,}", "***", text)[:1500]
 
 
 router = APIRouter(prefix="/api/documents", tags=["文档任务"])
@@ -89,7 +98,13 @@ def _set_job_progress(
         _ASYNC_JOB_PROGRESS.pop(doc_id, None)
 
 
+async def _limited_job(limit, *args):
+    from anyio import to_thread
+    await to_thread.run_sync(_run_async_extraction_job, *args, limiter=limit)
+
+
 def _run_async_extraction_job(
+    db_engine: Engine,
     doc_id: str,
     saved_path: Path,
     content_type: str,
@@ -99,7 +114,7 @@ def _run_async_extraction_job(
     runtime_byok: RuntimeBYOK | None,
 ) -> None:
     """后台异步执行文档渲染、自动分类路由、多模态提取与业务校验，实时更新阶段进度。"""
-    db = SessionLocal()
+    db = SessionLocal(bind=db_engine)
     try:
         doc = db.get(Document, doc_id)
         if not doc:
@@ -170,9 +185,9 @@ def _run_async_extraction_job(
         doc = db.get(Document, doc_id)
         if doc:
             doc.status = "failed"
-            doc.error_message = str(exc)
+            doc.error_message = _safe_error(exc)
             db.commit()
-        _set_job_progress(doc_id, "failed", 100, str(exc), db=db)
+        _set_job_progress(doc_id, "failed", 100, _safe_error(exc), db=db)
     finally:
         db.close()
 
@@ -191,7 +206,7 @@ def _create_or_update_extraction(
     ext = doc.extraction
     if ext is None:
         ext = Extraction(
-            id=f"ext_{uuid.uuid4().hex[:10]}",
+            id=f"ext_{uuid.uuid4().hex}",
             document_id=doc.id,
             ai_fields=ai_fields,
             reviewed_fields=reviewed_copy,
@@ -335,6 +350,10 @@ def list_documents(
                 auto_classified=bool(doc.auto_classified),
                 classification_confidence=doc.classification_confidence,
                 classification_reason=doc.classification_reason,
+                has_results=bool(doc.status != "failed" and ext and any(
+                    str(f.get("value")).strip() for f in (ext.reviewed_fields or [])
+                    if f.get("value") not in (None, [], {})
+                )),
                 low_confidence_count=ext.low_confidence_count if ext else 0,
                 modified_fields_count=ext.modified_fields_count if ext else 0,
                 accuracy_score=ext.accuracy_score if ext else None,
@@ -388,8 +407,8 @@ async def upload_and_extract_document(
     if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(status_code=400, detail="单文件大小不能超过 20MB")
 
-    doc_id = f"doc_{uuid.uuid4().hex[:10]}"
-    saved_path = UPLOADS_DIR / f"{doc_id}{ext}"
+    doc_id = f"doc_{uuid.uuid4().hex}"
+    saved_path = storage_root() / "uploads" / f"{doc_id}{ext}"
     saved_path.write_bytes(raw_bytes)
 
     content_type = file.content_type or (
@@ -449,15 +468,16 @@ async def upload_and_extract_document(
         db.commit()
     except Exception as exc:
         doc.status = "failed"
-        doc.error_message = str(exc)
+        doc.error_message = _safe_error(exc)
         db.commit()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
 
 
 @router.post("/upload-async", status_code=status.HTTP_202_ACCEPTED)
 async def upload_document_async(
+    request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     template_id: str = Form("auto"),
@@ -495,8 +515,8 @@ async def upload_document_async(
     if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(status_code=400, detail="单文件大小不能超过 20MB")
 
-    doc_id = f"doc_{uuid.uuid4().hex[:10]}"
-    saved_path = UPLOADS_DIR / f"{doc_id}{ext}"
+    doc_id = f"doc_{uuid.uuid4().hex}"
+    saved_path = storage_root() / "uploads" / f"{doc_id}{ext}"
     saved_path.write_bytes(raw_bytes)
     content_type = file.content_type or ("application/pdf" if ext == ".pdf" else "image/png")
 
@@ -518,7 +538,9 @@ async def upload_document_async(
 
     _set_job_progress(doc_id, "rendering", 10, "Queued for processing", db=db)
     background_tasks.add_task(
-        _run_async_extraction_job,
+        _limited_job,
+        request.app.state.job_limit,
+        db.get_bind(),
         doc_id,
         saved_path,
         content_type,
@@ -602,8 +624,8 @@ def load_demo_sample_document(
         raise HTTPException(status_code=404, detail="内置样本对应模板未初始化")
 
     sample_pdf = ensure_demo_sample_pdf(sample_key, lang=lang)
-    doc_id = f"doc_{uuid.uuid4().hex[:10]}"
-    saved_path = UPLOADS_DIR / f"{doc_id}.pdf"
+    doc_id = f"doc_{uuid.uuid4().hex}"
+    saved_path = storage_root() / "uploads" / f"{doc_id}.pdf"
     shutil.copy2(sample_pdf, saved_path)
 
     doc = Document(
@@ -645,9 +667,9 @@ def load_demo_sample_document(
         db.commit()
     except Exception as exc:
         doc.status = "failed"
-        doc.error_message = str(exc)
+        doc.error_message = _safe_error(exc)
         db.commit()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
 
@@ -717,9 +739,9 @@ def re_extract_document(
         db.commit()
     except Exception as exc:
         doc.status = "failed"
-        doc.error_message = str(exc)
+        doc.error_message = _safe_error(exc)
         db.commit()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
 
@@ -781,6 +803,8 @@ def submit_document_review(
 ) -> Document:
     """保存人工校对结果、实时计算字段级 Diff 与 AI 准确率，并推进审核状态流转。"""
     doc = _load_document_detail(db, document_id)
+    if doc.status == "failed":
+        raise HTTPException(409, "提取失败，请重新提取成功后再审核")
     ext = doc.extraction
     if ext is None:
         raise HTTPException(status_code=400, detail="该文档尚无提取结果，无法执行人工校对")
@@ -919,6 +943,8 @@ def reset_document_review(
 ) -> Document:
     """将全部人工校对修改还原为 AI 原始提取结果。"""
     doc = _load_document_detail(db, document_id)
+    if doc.status == "failed":
+        raise HTTPException(409, "提取失败，请先重新提取")
     if doc.status == "approved":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -999,7 +1025,7 @@ def delete_document(document_id: str, db: Session = Depends(get_db)) -> None:
         raise HTTPException(status_code=404, detail="文档记录不存在")
 
     file_path = Path(doc.file_path)
-    pages_dir = PAGES_DIR / doc.id
+    pages_dir = storage_root() / "pages" / doc.id
 
     db.delete(doc)
     db.commit()

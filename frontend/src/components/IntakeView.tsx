@@ -1,3 +1,4 @@
+import { shipping } from '../lib/product';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import {
   AlertTriangle,
@@ -51,7 +52,7 @@ interface IntakeViewProps {
   onLoadDemo: (sampleKey: string, provider: SelectableProvider) => Promise<void>;
   onOpenDocument: (documentId: string) => Promise<void>;
   onDeleteDocument: (documentId: string) => Promise<void>;
-  onExportDocuments: (documentIds: string[], format: ExportFormat) => Promise<void>;
+  onExportDocuments: (documentIds: string[], format: ExportFormat, allowDraft?: boolean) => Promise<void>;
 }
 
 const SAMPLE_ICON_MAP: Record<string, typeof FileText> = {
@@ -85,10 +86,14 @@ export function IntakeView({
 }: IntakeViewProps) {
   const { locale, t, localizeTemplateName } = useI18n();
 
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('auto');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(shipping ? 'tpl_bill_of_lading' : 'auto');
   const [selectedProvider, setSelectedProvider] = useState<SelectableProvider>('auto');
   const [isDragging, setIsDragging] = useState(false);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const batchLedgerIds = batchQueue.flatMap(q =>
+    q.status === 'done' && q.templateId === 'tpl_bill_of_lading' && q.documentId ? [q.documentId] : []);
+  const selectedBills = documents.filter(d => selectedDocIds.includes(d.id) && d.template_id === 'tpl_bill_of_lading');
+  const ledgerClass = 'inline-flex items-center rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white cursor-pointer hover:bg-indigo-700 disabled:opacity-50';
   const [showQuickTour, setShowQuickTour] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('docpulse_hide_tour_v1') !== '1';
@@ -123,7 +128,7 @@ export function IntakeView({
         : 'auto';
 
   const handleFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0 || busyMessage) return;
+    if (!fileList || fileList.length === 0 || busyMessage || isBatchRunning) return;
     await onUploadFiles(Array.from(fileList), effectiveTemplateId, selectedProvider);
   };
 
@@ -218,7 +223,7 @@ export function IntakeView({
   return (
     <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-6 py-6 space-y-6">
       {/* 15 秒 3 步交互式快速指引条（可关闭） */}
-      {showQuickTour && (
+      {!shipping && showQuickTour && (
         <section className="rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50/70 to-violet-50 border border-indigo-200/80 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold text-[11px] shrink-0">
@@ -259,13 +264,18 @@ export function IntakeView({
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 text-indigo-200 border border-white/15">
                 <Sparkles className="w-3.5 h-3.5" />
-                {t('heroBadge')}
+                {shipping ? (locale === 'zh' ? '海运单证 · 批量处理' : 'Ocean freight') : t('heroBadge')}
               </div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-                {t('heroTitle')}
+                {shipping ? (locale === 'zh' ? '海运提单台账' : 'Bill of lading ledger') : t('heroTitle')}
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
-                {t('heroSubtitle')}
+                {shipping ? (locale === 'zh' ? '配置视觉模型后，每票上传一个文件。核对柜数、包装、毛重与体积，再勾选提单导出 Excel。' : 'Connect a vision model, upload one file per shipment, review quantities and export Excel.') : t('heroSubtitle')}
+                {window.location.hostname === 'docpulse-ai-production.up.railway.app' && (
+                  <span className="block mt-2 text-amber-200">{locale === 'zh'
+                    ? '公开演示仅使用脱敏文件。会话闲置一小时或服务重启后可能失效，请及时导出。海运提单可在模板中选择。'
+                    : 'Use redacted files only. Export before one hour of inactivity or a restart. Select Bill of Lading for a shipment ledger.'}</span>
+                )}
               </p>
             </div>
 
@@ -406,7 +416,7 @@ export function IntakeView({
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm font-semibold text-slate-800">{t('dropTitle')}</p>
-                  <p className="text-xs text-slate-500">{t('dropMultiHint')}</p>
+                  <p className="text-xs text-slate-500">{shipping ? (locale === 'zh' ? '支持多页 PDF 和扫描图片，可一次选择多票提单' : 'Drop multiple PDFs or scans, one file per shipment') : t('dropMultiHint')}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -467,6 +477,12 @@ export function IntakeView({
                     total: batchQueue.length,
                   })}
                 </span>
+                {!isBatchRunning && batchLedgerIds.length > 0 && (
+                  <button type="button" disabled={exporting} className={ledgerClass}
+                    onClick={() => void onExportDocuments(batchLedgerIds, 'ledger', true)}>
+                    {locale === 'zh' ? '导出成功项提单台账（允许草稿）' : 'B/L ledger · successful uploads (drafts allowed)'}
+                  </button>
+                )}
                 {!isBatchRunning && (
                   <button
                     type="button"
@@ -478,6 +494,9 @@ export function IntakeView({
                 )}
               </div>
 
+              {batchQueue.some(q => !q.documentId && q.status !== 'error') && (
+                <p className="text-xs text-amber-800">{locale === 'zh' ? '文件传输中，请勿刷新。服务器接收后可刷新查看后台进度。' : 'Keep this tab open until uploads finish.'}</p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {batchQueue.map((item) => (
                   <div
@@ -503,7 +522,7 @@ export function IntakeView({
                         </div>
                         <div className="text-[10px] text-slate-500 truncate">
                           {item.status === 'queued' && t('batchStatusQueued')}
-                          {item.status === 'uploading' && t('batchStatusUploading')}
+                          {item.status === 'uploading' && (item.documentId ? (locale === 'zh' ? '后台处理 ' : 'Processing ') + (item.progress ?? 0) + '%' : t('batchStatusUploading'))}
                           {item.status === 'done' &&
                             (item.autoClassified && item.routedTemplateName
                               ? locale === 'zh'
@@ -532,7 +551,7 @@ export function IntakeView({
         </div>
       </section>
 
-      {/* 一键体验商业样本库 */}
+      {!shipping && (
       <section className="space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -615,6 +634,7 @@ export function IntakeView({
         </div>
       </section>
 
+      )}
       {/* 最近处理的文档任务队列（支持批量勾选导出） */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -639,6 +659,14 @@ export function IntakeView({
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 {t('exportExcel')}
               </button>
+              {selectedBills.length === selectedDocIds.length && (
+                <button type="button" disabled={exporting} className={ledgerClass}
+                  onClick={() => void onExportDocuments(selectedDocIds, 'ledger', selectedBills.some(d => d.status !== 'approved'))}>
+                  {selectedBills.some(d => d.status !== 'approved')
+                    ? (locale === 'zh' ? '导出草稿台账' : 'Draft B/L ledger')
+                    : (locale === 'zh' ? '导出已批准提单台账' : 'Approved B/L ledger')}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={exporting}
@@ -741,7 +769,11 @@ export function IntakeView({
                           {doc.provider} · {doc.processing_ms}ms
                         </td>
                         <td className="py-3 px-3">
-                          {doc.low_confidence_count > 0 ? (
+                          {doc.status === 'failed' ? (
+                            <span className="text-red-600">{locale === 'zh' ? '点击查看失败原因' : 'View error'}</span>
+                          ) : !doc.has_results || ['pending', 'processing'].includes(doc.status) ? (
+                            <span>{locale === 'zh' ? '暂无可用结果' : 'No results yet'}</span>
+                          ) : doc.low_confidence_count > 0 ? (
                             <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full text-[11px]">
                               <AlertTriangle className="w-3 h-3" />
                               {t('lowConfHint', { count: doc.low_confidence_count })}

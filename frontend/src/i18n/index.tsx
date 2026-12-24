@@ -667,7 +667,7 @@ function detectInitialLocale(): Locale {
   }
   const saved = window.localStorage.getItem(STORAGE_KEY);
   if (saved === 'en' || saved === 'zh') return saved;
-  return 'en';
+  return window.location.hostname === '127.0.0.1' || navigator.language.startsWith('zh') ? 'zh' : 'en';
 }
 
 interface I18nContextValue {

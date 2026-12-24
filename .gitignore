@@ -23,3 +23,9 @@ frontend/.vite/
 Thumbs.db
 .vscode/
 .idea/
+
+# Windows application builds
+/build/
+/dist/
+/DocPulseAI.spec
+/backend/storage/account_*/

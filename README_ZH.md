@@ -167,9 +167,14 @@ flowchart LR
 # 1. 可选：配置 BYOK 模型 Key（留空即可直接运行零 Key 演示模式）
 cp backend/.env.example backend/.env
 
+# 在 backend/.env 设置 DOCPULSE_USERS 后再启动，详见下文
 # 2. 单容器构建并启动（FastAPI 自动托管前端构建产物）
 docker compose up -d --build
 ```
+
+Docker 和生产环境要求配置账号。运行 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 为每个用户分别生成随机口令。在 `backend/.env` 添加 `DOCPULSE_USERS={"alice":"替换为第一组随机口令","bob":"替换为第二组随机口令"}`。账号仅用小写字母、数字、下划线和短横线，口令至少 24 个 ASCII 字符。浏览器弹出登录框时输入账号和对应口令。网络部署需要 HTTPS，反向代理应保留 Host 和协议。更改账号后重建容器。不要提交 .env。
+
+每个账号独立使用 storage/account_账号.db，文件与页面保存在同一存储卷，备份时请保存整个卷。不要将旧账号名分配给其他人。未配置账号的本机开发或桌面模式继续使用原数据库。已有文档不会自动迁移。启用账号后请使用后端托管的同源前端。
 
 启动后访问：
 - 中文版：`http://localhost:8000/?lang=zh`

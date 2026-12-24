@@ -1,3 +1,4 @@
+import { shipping } from '../lib/product';
 import {
   ArrowLeft,
   BarChart3,
@@ -108,6 +109,7 @@ export function Header({
             <Layers className="w-3.5 h-3.5" />
             {t('navTemplates', { count: templateCount })}
           </button>
+          {!shipping && <>
           <button
             type="button"
             onClick={() => {
@@ -123,6 +125,7 @@ export function Header({
             <BarChart3 className="w-3.5 h-3.5" />
             {t('navAnalytics')}
           </button>
+          </>}
         </nav>
       </div>
 
@@ -225,6 +228,12 @@ export function Header({
           </button>
         </div>
 
+        {['127.0.0.1', 'localhost'].includes(window.location.hostname) && (
+          <a className="text-xs text-indigo-700 hover:underline" href={shipping ? '?mode=general' : '?'}>
+            {shipping ? (locale === 'zh' ? '通用版' : 'General') : (locale === 'zh' ? '提单版' : 'Shipping')}
+          </a>
+        )}
+        {!shipping && <>
         <button
           type="button"
           onClick={onOpenApiModal}
@@ -246,6 +255,7 @@ export function Header({
           <span>{locale === 'zh' ? '定制对接' : 'Hire Me'}</span>
         </a>
 
+        </>}
         <button
           type="button"
           onClick={onRefresh}

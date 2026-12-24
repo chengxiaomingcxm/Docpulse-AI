@@ -198,7 +198,29 @@ export function evaluateValidationRules(
     const nameEn = rule.name_en || ruleId;
     const numberFormat: NumberFormat = rule.number_format ?? 'auto';
 
-    if (rule.type === 'math_sum') {
+    if (rule.type === 'bol') {
+      const key = rule.field_key ?? '';
+      const val = String(byKey[key]?.value ?? '').trim();
+      const involved = [key];
+      let passed = !!val;
+      if (key !== 'bl_number') {
+        const match = /^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([A-Z.³3\u4e00-\u9fff ]*)$/.exec(val.toUpperCase());
+        const suffix = match?.[3].replace(/[. ]/g, '') ?? '';
+        const aliases = rule.aliases ?? {};
+        const validUnit = key === 'volume_cbm' ? /^(CBM|M3|M³|CUM|CUBICMETERS|CUBICMETRES|立方米)$/.test(suffix)
+          : key === 'gross_weight_kg' ? /^(KGS?|KILOGRAMS?|千克|公斤|MT|T|TONS?|TONNES?|METRICTONS|吨)$/.test(suffix)
+          : key === 'container_count' ? /^(CONTAINERS?|柜)$/.test(suffix) : !!aliases[suffix];
+        passed = !val || (!!match && (!suffix || validUnit) && (!key.endsWith('_count') || !/[1-9]/.test(match[2] ?? '')));
+        if (key === 'package_count') {
+          involved.push('package_unit');
+          const unit = String(byKey.package_unit?.value ?? '').trim().toUpperCase().replace(/\.+$/, '');
+          if (unit && suffix && (aliases[unit] ?? unit) !== aliases[suffix]) passed = false;
+        }
+      }
+      results.push({rule_id: ruleId, type: rule.type, severity, passed, involved_keys: involved,
+        name_zh: nameZh, name_en: nameEn, delta: null, row_issues: [],
+        message_zh: passed ? '通过' : nameZh, message_en: passed ? 'OK' : nameEn});
+    } else if (rule.type === 'math_sum') {
       const leftKeys = rule.left_keys ?? [];
       const rightKey = rule.right_key ?? '';
       const tolerance = rule.tolerance ?? 0.02;

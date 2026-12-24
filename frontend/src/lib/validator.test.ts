@@ -250,3 +250,13 @@ describe('edge cases', () => {
     expect(result.name_en).toBe('invoice_math_total');
   });
 });
+
+it('blocks invalid B/L quantities and conflicting package units before approval', () => {
+  const rules: ValidationRule[] = ['bl_number', 'package_count', 'gross_weight_kg', 'volume_cbm'].map(key =>
+    ({ id: key, type: 'bol', field_key: key, aliases: { CTNS: 'CTNS', PLT: 'PLTS' } }));
+  const results = evaluateValidationRules(rules, [
+    field('bl_number', '  '), field('package_count', '4 CTNS'), field('package_unit', 'PLT'),
+    field('gross_weight_kg', '10 lb'), field('volume_cbm', '12 CU.M'),
+  ]);
+  expect(results.map(r => r.passed)).toEqual([false, false, false, true]);
+});

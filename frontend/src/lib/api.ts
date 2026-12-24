@@ -183,7 +183,7 @@ export const api = {
     const blob = await res.blob();
     const disposition = res.headers.get('Content-Disposition') ?? '';
     const match = disposition.match(/filename="([^"]+)"/);
-    const filename = match?.[1] ?? `docpulse_export.${format}`;
+    const filename = match?.[1] ?? `docpulse_export.${format === 'ledger' ? 'xlsx' : format}`;
 
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');

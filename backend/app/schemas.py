@@ -152,6 +152,7 @@ class DocumentListItem(BaseModel):
     auto_classified: bool = False
     classification_confidence: float | None = None
     classification_reason: str | None = None
+    has_results: bool = False
     low_confidence_count: int = 0
     modified_fields_count: int = 0
     accuracy_score: float | None = None

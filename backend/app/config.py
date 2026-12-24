@@ -1,18 +1,29 @@
 """后端应用配置管理模块。"""
 
 from pathlib import Path
+from contextvars import ContextVar
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+import os
+
+BASE_DIR = Path(os.getenv("DOCPULSE_HOME") or Path(__file__).resolve().parent.parent)
 STORAGE_DIR = BASE_DIR / "storage"
 UPLOADS_DIR = STORAGE_DIR / "uploads"
 PAGES_DIR = STORAGE_DIR / "pages"
 
 
+account_root: ContextVar[Path | None] = ContextVar("account_root", default=None)
+
+
+def storage_root():
+    return account_root.get() or STORAGE_DIR
+
+
 class Settings(BaseSettings):
     """全局应用配置，支持从 .env 文件覆盖。"""
 
+    docpulse_users: dict[str, str] = {}
     app_name: str = "DocPulse AI"
     app_env: str = "development"
     database_url: str = f"sqlite:///{(STORAGE_DIR / 'docpulse.db').as_posix()}"
@@ -95,6 +106,15 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+PUBLIC_DEMO = (
+    os.getenv("RAILWAY_PUBLIC_DOMAIN") == "docpulse-ai-production.up.railway.app"
+    and settings.enable_demo_mode and not settings.docpulse_users
+)
+if PUBLIC_DEMO:
+    # Visitors may use their own keys, never credentials from the host.
+    settings.openai_api_key = settings.gemini_api_key = settings.anthropic_api_key = ""
+    settings.custom_llm_api_key = settings.deepseek_api_key = settings.custom_llm_base_url = ""
+    settings.allow_private_network_urls = False
 
 # 确保存储目录存在
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)

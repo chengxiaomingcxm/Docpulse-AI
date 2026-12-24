@@ -11,3 +11,4 @@ backend/storage/pages/*
 backend/storage/samples/*
 data/
 *.log
+backend/storage/

@@ -1,3 +1,4 @@
+import { shipping } from '../lib/product';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -160,7 +161,11 @@ export function WorkbenchView({
   const inputRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
   const tableCellRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
+  const failed = document.status === 'failed';
+  const retryHint = locale === 'zh' ? '请先重新提取成功，再进行审核。原有字段仅供参考。' : 'Retry extraction before review. Previous results are for reference only.';
+  const engineNames: Record<string, string> = { gemini: 'Gemini', openai: 'OpenAI', claude: 'Claude', auto: 'Auto', demo: 'Demo', custom: 'Custom' };
   const isLocked = document.status === 'approved';
+  const canEdit = !isLocked && !failed;
 
   // 文档切换或服务端提交返回后同步本地状态
   useEffect(() => {
@@ -504,15 +509,15 @@ export function WorkbenchView({
 
   const handleAppendReviewerNote = useCallback(
     (noteSnippet: string) => {
-      if (isLocked) return;
+      if (!canEdit) return;
       setReviewerNote((prev) => (prev.trim() ? `${prev.trim()}\n${noteSnippet}` : noteSnippet));
       setDirty(true);
     },
-    [isLocked]
+    [canEdit]
   );
 
   const handleFieldValueChange = (fieldKey: string, nextValue: string) => {
-    if (isLocked) return;
+    if (!canEdit) return;
     setDirty(true);
     setFields((prev) =>
       prev.map((item) => {
@@ -533,7 +538,7 @@ export function WorkbenchView({
     fieldKey: string,
     nextRows: Record<string, unknown>[]
   ) => {
-    if (isLocked) return;
+    if (!canEdit) return;
     setDirty(true);
     setFields((prev) =>
       prev.map((item) => {
@@ -551,7 +556,7 @@ export function WorkbenchView({
   };
 
   const handleToggleReviewed = (fieldKey: string) => {
-    if (isLocked) return;
+    if (!canEdit) return;
     setDirty(true);
     setFields((prev) =>
       prev.map((item) =>
@@ -561,7 +566,7 @@ export function WorkbenchView({
   };
 
   const handleRevertSingleField = (fieldKey: string) => {
-    if (isLocked) return;
+    if (!canEdit) return;
     const aiItem = aiFieldsMap[fieldKey];
     if (!aiItem) return;
     setDirty(true);
@@ -598,6 +603,7 @@ export function WorkbenchView({
 
   const triggerSubmit = useCallback(
     async (action: ReviewAction) => {
+      if (failed || reExtracting) return;
       const patches: ReviewFieldPatch[] = liveFields.map((f) => ({
         key: f.key,
         value: f.value,
@@ -609,7 +615,7 @@ export function WorkbenchView({
         reviewer_note: reviewerNote,
       });
     },
-    [liveFields, reviewerNote, onSubmitReview]
+    [liveFields, reviewerNote, onSubmitReview, failed, reExtracting]
   );
 
   // 全局快捷键：Alt+↓ 跳下一待复核；Ctrl+S 保存草稿
@@ -620,14 +626,14 @@ export function WorkbenchView({
         jumpToNextFlagged();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (!isLocked && !savingReview) {
+        if (canEdit && !savingReview) {
           void triggerSubmit('save_draft');
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [jumpToNextFlagged, isLocked, savingReview, triggerSubmit]);
+  }, [jumpToNextFlagged, canEdit, savingReview, triggerSubmit]);
 
   const displayedFields = useMemo(() => {
     if (!onlyLowConf) return liveFields;
@@ -681,10 +687,8 @@ export function WorkbenchView({
             </div>
             <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5">
               <span>
-                {t('metaEngine', {
-                  provider: document.provider,
-                  model: document.model_name,
-                })}
+                {locale === 'zh' ? '引擎' : 'Engine'} · {engineNames[document.provider] ?? document.provider}
+                {document.model_name?.trim() && ' (' + document.model_name.trim() + ')'}
               </span>
               <span>{t('metaLatency', { ms: document.processing_ms })}</span>
               <span className="hidden md:inline">
@@ -796,7 +800,7 @@ export function WorkbenchView({
             )}
           </div>
 
-          {/* Webhook 企业集成推送按钮 */}
+          {!shipping && <>
           <button
             type="button"
             onClick={() => setShowWebhookModal(true)}
@@ -807,7 +811,7 @@ export function WorkbenchView({
           </button>
 
           <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
+          </>}
           <div className="flex items-center gap-1.5">
             <Cpu className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
             <select
@@ -867,6 +871,12 @@ export function WorkbenchView({
       </div>
 
       {/* 审核已锁定 / 已驳回 状态横幅 */}
+      {document.status === 'failed' && (
+        <div role="alert" className="shrink-0 bg-red-50 px-5 py-3 text-sm text-red-800 max-h-36 overflow-auto break-all">
+          <strong>{locale === 'zh' ? '提取失败，请检查引擎配置后重新提取' : 'Extraction failed. Check provider settings and retry.'}</strong>
+          <div>{document.error_message}</div>
+        </div>
+      )}
       {document.status === 'approved' && (
         <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-800 shrink-0">
           <div className="flex items-center gap-2 font-medium">
@@ -1314,7 +1324,7 @@ export function WorkbenchView({
                         </span>
 
                         {/* 一键还原 AI 原值 */}
-                        {isEdited && !isLocked && (
+                        {isEdited && canEdit && (
                           <button
                             type="button"
                             onClick={() => handleRevertSingleField(field.key)}
@@ -1329,7 +1339,7 @@ export function WorkbenchView({
                         {/* 一键勾选确认无误 */}
                         <button
                           type="button"
-                          disabled={isLocked}
+                          disabled={!canEdit}
                           onClick={() => handleToggleReviewed(field.key)}
                           title={t('markConfirmTooltip')}
                           className={`inline-flex items-center justify-center w-6 h-5 rounded border transition cursor-pointer disabled:cursor-default ${
@@ -1369,7 +1379,7 @@ export function WorkbenchView({
                                       : col.label}
                                   </th>
                                 ))}
-                                {!isLocked && <th className="py-1.5 px-1.5 w-7" />}
+                                {canEdit && <th className="py-1.5 px-1.5 w-7" />}
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -1421,7 +1431,7 @@ export function WorkbenchView({
                                               tableCellRefs.current[cellIssueKey] = el;
                                             }}
                                             type="text"
-                                            disabled={isLocked}
+                                            disabled={!canEdit}
                                             value={String(row[col.key] ?? '')}
                                             placeholder={
                                               cellIssue === 'missing'
@@ -1462,7 +1472,7 @@ export function WorkbenchView({
                                         </td>
                                       );
                                     })}
-                                    {!isLocked && (
+                                    {canEdit && (
                                       <td className="py-1 px-1 text-center">
                                         <button
                                           type="button"
@@ -1494,7 +1504,7 @@ export function WorkbenchView({
                                 : `${tableRows.length} row(s) — click any row to highlight source`}
                             </span>
                           </div>
-                          {!isLocked && (
+                          {canEdit && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1526,12 +1536,12 @@ export function WorkbenchView({
                           inputRefs.current[field.key] = el;
                         }}
                         rows={2}
-                        disabled={isLocked}
+                        disabled={!canEdit}
                         value={strValue}
                         onFocus={() => handleSelectField(field.key, 'form')}
                         onChange={(e) => handleFieldValueChange(field.key, e.target.value)}
                         onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isLocked) {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canEdit) {
                             e.preventDefault();
                             if (!field.reviewed) handleToggleReviewed(field.key);
                             jumpToNextFlagged();
@@ -1546,12 +1556,12 @@ export function WorkbenchView({
                           inputRefs.current[field.key] = el;
                         }}
                         type="text"
-                        disabled={isLocked}
+                        disabled={!canEdit}
                         value={strValue}
                         onFocus={() => handleSelectField(field.key, 'form')}
                         onChange={(e) => handleFieldValueChange(field.key, e.target.value)}
                         onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isLocked) {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && canEdit) {
                             e.preventDefault();
                             if (!field.reviewed) handleToggleReviewed(field.key);
                             jumpToNextFlagged();
@@ -1601,7 +1611,7 @@ export function WorkbenchView({
 
               {displayedFields.length === 0 && (
                 <div className="rounded-xl bg-white border border-slate-200 p-8 text-center text-xs text-slate-500">
-                  {t('noFilteredFields')}
+                  {failed ? retryHint : t('noFilteredFields')}
                 </div>
               )}
             </div>
@@ -1668,7 +1678,7 @@ export function WorkbenchView({
                             <Crosshair className="w-3 h-3" />
                             {t('clickToLocateOriginal')}
                           </button>
-                          {!isLocked && (
+                          {canEdit && (
                             <button
                               type="button"
                               onClick={() => handleRevertSingleField(diff.key)}
@@ -1702,7 +1712,7 @@ export function WorkbenchView({
                 </label>
                 <textarea
                   rows={3}
-                  disabled={isLocked}
+                  disabled={!canEdit}
                   value={reviewerNote}
                   onChange={(e) => {
                     setReviewerNote(e.target.value);
@@ -1711,7 +1721,7 @@ export function WorkbenchView({
                   placeholder={t('reviewerNotePlaceholder')}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-50"
                 />
-                {!isLocked && editedCount > 0 && (
+                {canEdit && editedCount > 0 && (
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -1757,7 +1767,7 @@ export function WorkbenchView({
               </span>
             </div>
 
-            {!isLocked && blockingExceptions.length > 0 && (
+            {canEdit && blockingExceptions.length > 0 && (
               <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
                 <span className="truncate font-medium">
                   {locale === 'zh'
@@ -1776,7 +1786,7 @@ export function WorkbenchView({
               </div>
             )}
 
-            {!isLocked ? (
+            {failed ? <p className="text-sm text-red-700">{retryHint}</p> : canEdit ? (
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1831,7 +1841,7 @@ export function WorkbenchView({
               </div>
             )}
 
-            {!isLocked && (
+            {canEdit && (
               <div className="hidden xl:block text-[10px] text-slate-400">
                 {t('shortcutHint')}
               </div>

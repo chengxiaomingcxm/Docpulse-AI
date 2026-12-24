@@ -1,6 +1,7 @@
 """数据库连接与会话管理。"""
 
 from collections.abc import Generator
+from fastapi import Request
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -26,9 +27,9 @@ class Base(DeclarativeBase):
     """ORM 模型基类。"""
 
 
-def get_db() -> Generator[Session, None, None]:
+def get_db(request: Request) -> Generator[Session, None, None]:
     """FastAPI 依赖注入：提供请求级数据库会话。"""
-    db = SessionLocal()
+    db = SessionLocal(bind=request.state.db_engine)
     try:
         yield db
     finally:

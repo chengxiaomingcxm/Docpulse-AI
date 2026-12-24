@@ -13,7 +13,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 from PIL import Image, ImageOps
 
-from app.config import PAGES_DIR
+from app.config import PAGES_DIR, account_root
 
 logger = logging.getLogger(__name__)
 
@@ -607,15 +607,66 @@ def _extract_pdf_text_and_lines(
         parsed.has_text_layer = False
 
 
+def _add_ocr(parsed: ParsedDocument):
+    import os
+    import json
+    import subprocess
+
+    if os.name != "nt" or os.getenv("DOCPULSE_OCR") != "1":
+        return
+    script = Path(__file__).with_name("windows_ocr.ps1")
+    for image in parsed.page_image_paths:
+        page = int(image.stem.split("_")[-1])
+        if len(parsed.full_text_by_page.get(page, "").strip()) >= 15:
+            continue
+        cache = image.with_suffix(".ocr.json")
+        try:
+            if cache.exists() and cache.stat().st_mtime_ns >= image.stat().st_mtime_ns:
+                rows = json.loads(cache.read_text("utf8"))
+            else:
+                result = subprocess.run(
+                    [os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+                     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                    env={"SystemRoot": os.environ["SystemRoot"], "TEMP": os.environ["TEMP"],
+                         "USERPROFILE": os.environ["USERPROFILE"], "LOCALAPPDATA": os.environ["LOCALAPPDATA"],
+                         "DOCPULSE_OCR_IMAGE": str(image.resolve())},
+                    capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                rows = json.loads(result.stdout)
+                cache.write_text(json.dumps(rows), "utf8")
+            with Image.open(image) as im:
+                size = [im.height, im.width] * 2
+            segments = []
+            for row in rows:
+                words = row["words"]
+                if not words:
+                    continue
+                boxes = [[1000 * x / dim for x, dim in zip(w["box"], size)] for w in words]
+                text = " ".join(w["text"] for w in words)
+                chars = []
+                for word, box in zip(words, boxes):
+                    chars.extend([box] * len(word["text"]) + [None])
+                line = ParsedLine(page, text, _merge_norm_bboxes(boxes))
+                segments.append(_TextSegment(text, chars[:-1], [line]))
+            if segments:
+                text = "\n".join(s.text for s in segments)
+                parsed.full_text_by_page[page] = text
+                parsed.page_layouts[page] = _PageLayout(page, text, segments)
+                parsed.lines = [line for line in parsed.lines if line.page != page]
+                parsed.lines.extend(s.lines[0] for s in segments)
+                parsed.has_text_layer = True
+        except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError):
+            logger.warning("Windows OCR unavailable for page %s, keeping original layout", page)
+
+
 def parse_and_render_document(doc_id: str, file_path: Path, content_type: str) -> ParsedDocument:
     """将上传的 PDF 或图片渲染为标准 PNG 页面图，并提取电子文本层坐标。"""
-    out_dir = PAGES_DIR / doc_id
+    out_dir = (account_root.get() / "pages" if account_root.get() else PAGES_DIR) / doc_id
     out_dir.mkdir(parents=True, exist_ok=True)
 
     is_pdf = content_type == "application/pdf" or file_path.suffix.lower() == ".pdf"
-    if is_pdf:
-        return _parse_pdf(doc_id, file_path, out_dir)
-    return _parse_image(doc_id, file_path, out_dir)
+    parsed = (_parse_pdf if is_pdf else _parse_image)(doc_id, file_path, out_dir)
+    _add_ocr(parsed)
+    return parsed
 
 
 def _parse_pdf(doc_id: str, file_path: Path, out_dir: Path) -> ParsedDocument:
@@ -658,7 +709,7 @@ def load_parsed_document_for_qa(
     """
     轻量加载已有文档的文本层与行级坐标（不重复渲染 PNG 页面图），供 Ask AI 问答与视觉引用溯源使用。
     """
-    out_dir = PAGES_DIR / doc_id
+    out_dir = (account_root.get() / "pages" if account_root.get() else PAGES_DIR) / doc_id
     page_image_paths: list[Path] = []
     for meta in pages_meta:
         pno = int(meta.get("page", 1) or 1)
@@ -675,10 +726,9 @@ def load_parsed_document_for_qa(
         source_path=file_path if file_path.exists() else None,
     )
 
-    if not is_pdf or not file_path.exists():
-        return parsed
-
-    _extract_pdf_text_and_lines(file_path, parsed, doc_id=doc_id, stage="qa")
+    if is_pdf and file_path.exists():
+        _extract_pdf_text_and_lines(file_path, parsed, doc_id=doc_id, stage="qa")
+    _add_ocr(parsed)
     return parsed
 
 
@@ -838,7 +888,7 @@ def locate_text_in_pdf(
        不会把可见后缀冒充包含隐藏前缀的完整引用；
     4. 阶段 4 仅在同一分栏块内执行归一化子串回退。
     """
-    if not parsed.is_pdf or not parsed.has_text_layer:
+    if not parsed.has_text_layer or (not parsed.is_pdf and not parsed.page_layouts):
         return None
 
     clean_candidates = [str(c).strip() for c in candidates if c and str(c).strip()]

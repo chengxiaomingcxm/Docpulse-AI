@@ -212,7 +212,25 @@ def evaluate_validation_rules(
             raw_fmt if raw_fmt in ("auto", "us", "eu") else "auto"  # type: ignore[assignment]
         )
 
-        if rule_type == "math_sum":
+        if rule_type == "bol":
+            from app.services.quantities import parse_quantity, UNITS
+            key = rule["field_key"]
+            val = str(by_key.get(key, {}).get("value") or "").strip()
+            involved = [key]
+            passed = bool(val)
+            if key != "bl_number":
+                qty, suffix = parse_quantity(val, key)
+                passed = not val or qty is not None
+                if key == "package_count":
+                    involved.append("package_unit")
+                    unit = str(by_key.get("package_unit", {}).get("value") or "").strip().upper().rstrip(".")
+                    if suffix and unit and UNITS.get(unit, unit) != UNITS.get(suffix):
+                        passed = False
+            results.append(dict(rule_id=rule_id, type=rule_type, severity=severity, passed=passed,
+                                name_zh=name_zh, name_en=name_en, involved_keys=involved,
+                                message_zh="通过" if passed else name_zh, message_en="OK" if passed else name_en,
+                                delta=None, row_issues=[]))
+        elif rule_type == "math_sum":
             left_keys = [str(k) for k in (rule.get("left_keys") or [])]
             right_key = str(rule.get("right_key") or "")
             tolerance = float(rule.get("tolerance", 0.02))

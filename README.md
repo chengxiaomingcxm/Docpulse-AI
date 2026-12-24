@@ -167,9 +167,12 @@ Interactive OpenAPI / Swagger docs are served at **`/docs`**.
 # 1. Optional: configure BYOK provider keys (leave blank to run zero-key Demo Mode)
 cp backend/.env.example backend/.env
 
+# Set DOCPULSE_USERS in backend/.env before starting (see below).
 # 2. Build & start single-container full-stack app (FastAPI serves built React SPA)
 docker compose up -d --build
 ```
+
+Docker and production require HTTP Basic credentials. Generate a distinct token for each account with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Set `DOCPULSE_USERS={"alice":"REPLACE_WITH_TOKEN"}` in backend/.env using at least 24 ASCII characters per token. Use lowercase account IDs with letters, digits, underscores or hyphens. Keep the env file private. Use the same-origin UI and HTTPS for network access, preserving the original host and scheme. Recreate the container after changing credentials. Each account has its own SQLite database in storage. Back up the entire volume and never reassign IDs. Local desktop mode without accounts retains its original database. Existing files are not automatically assigned to accounts.
 
 Open **http://localhost:8000/?lang=en** (English) or **http://localhost:8000/?lang=zh** (Chinese).
 

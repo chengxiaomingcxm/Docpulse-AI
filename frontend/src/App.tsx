@@ -43,7 +43,14 @@ function App() {
   const [wakingUp, setWakingUp] = useState(false);
   const [wakeupAttempt, setWakeupAttempt] = useState(0);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
-  const [batchQueue, setBatchQueue] = useState<BatchUploadItem[]>([]);
+  const [batchQueue, setBatchQueue] = useState<BatchUploadItem[]>(() => {
+    try {
+      const ids: string[] = JSON.parse(sessionStorage.getItem('docpulse.batch') ?? '[]');
+      return ids.filter(id => /^doc_[a-z0-9]+$/.test(id)).map(id => ({
+        id, documentId: id, filename: id, status: 'uploading' as const,
+      }));
+    } catch { return []; }
+  });
   const [reExtracting, setReExtracting] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -65,10 +72,10 @@ function App() {
     }, 3200);
   }, []);
 
-  const loadWorkspaceData = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async ({ preserveError = false } = {}) => {
     const seq = ++loadSeqRef.current;
     setRefreshing(true);
-    setErrorMessage(null);
+    if (!preserveError) setErrorMessage(null);
 
     const maxAttempts = initialReadyRef.current ? 1 : MAX_WAKEUP_RETRIES;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -90,7 +97,6 @@ function App() {
         setAnalytics(overview);
         setWakingUp(false);
         setWakeupAttempt(0);
-        setErrorMessage(null);
         setRefreshing(false);
         return;
       } catch (err) {
@@ -105,7 +111,7 @@ function App() {
         }
         setWakingUp(false);
         setWakeupAttempt(0);
-        setErrorMessage(err instanceof Error ? err.message : t('errBackendOffline'));
+        setErrorMessage(prev => preserveError && prev ? prev : err instanceof Error ? err.message : t('errBackendOffline'));
         setRefreshing(false);
         return;
       }
@@ -119,7 +125,48 @@ function App() {
     };
   }, [loadWorkspaceData]);
 
-  // 单文件直接进工作台；多文件走批量队列并逐个更新进度
+  // Store only accepted IDs. Names, errors and credentials are never cached here.
+  const acceptedIds = batchQueue.flatMap(q => q.documentId ? [q.documentId] : []).join(',');
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('docpulse.batch', JSON.stringify(acceptedIds ? acceptedIds.split(',') : []));
+    } catch { /* Session storage may be disabled. */ }
+  }, [acceptedIds]);
+
+  const tracking = batchQueue.some(q => q.status === 'uploading' && q.documentId);
+  const batchRef = useRef(batchQueue);
+  useEffect(() => { batchRef.current = batchQueue; }, [batchQueue]);
+  useEffect(() => {
+    if (!tracking) return;
+    let cancelled = false;
+    let timer: number;
+    const poll = async () => {
+      const pending = batchRef.current.filter(q => q.documentId && q.status === 'uploading');
+      for (let i = 0; i < pending.length && !cancelled; i += 5) {
+        await Promise.all(pending.slice(i, i + 5).map(async item => {
+          const st = await api.getDocumentStatus(item.documentId!).catch(() => null);
+          if (cancelled) return;
+          setBatchQueue(items => items.map(q => {
+            if (q.id !== item.id) return q;
+            if (!st) return { ...q, status: 'error', error: locale === 'zh' ? '查询失败，请刷新' : 'Refresh to retry' };
+            return { ...q, filename: st.filename, templateId: st.template_id, progress: st.progress,
+              routedTemplateName: st.template_name, autoClassified: st.auto_classified,
+              status: st.status === 'failed' ? 'error' : st.stage === 'completed' ? 'done' : 'uploading',
+              error: st.error_message ?? undefined };
+          }));
+        }));
+      }
+      if (!cancelled) timer = window.setTimeout(poll, 1800);
+    };
+    void poll();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [tracking, locale]);
+
+  const batchFinished = batchQueue.length > 0 && batchQueue.every(q => ['done', 'error'].includes(q.status));
+  useEffect(() => {
+    if (batchFinished) void loadWorkspaceData({ preserveError: true });
+  }, [batchFinished, loadWorkspaceData]);
+
   const handleUploadFiles = async (
     files: File[],
     templateId: string,
@@ -164,12 +211,12 @@ function App() {
         }
         const detail = await api.getDocument(docId);
         setActiveDoc(detail);
-        void loadWorkspaceData();
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : t('errUploadFailed'));
       } finally {
         setBusyMessage(null);
         setAsyncJob(null);
+        void loadWorkspaceData({ preserveError: true });
       }
       return;
     }
@@ -181,43 +228,22 @@ function App() {
     }));
     setBatchQueue(queueItems);
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const itemId = queueItems[i].id;
-      setBatchQueue((prev) =>
-        prev.map((q) => (q.id === itemId ? { ...q, status: 'uploading' } : q))
-      );
-      try {
-        const detail = await api.uploadDocument(file, templateId, provider);
-        setBatchQueue((prev) =>
-          prev.map((q) =>
-            q.id === itemId
-              ? {
-                  ...q,
-                  status: 'done',
-                  documentId: detail.id,
-                  routedTemplateName: detail.template?.name,
-                  autoClassified: Boolean(detail.auto_classified),
-                }
-              : q
-          )
-        );
-      } catch (err) {
-        setBatchQueue((prev) =>
-          prev.map((q) =>
-            q.id === itemId
-              ? {
-                  ...q,
-                  status: 'error',
-                  error: err instanceof Error ? err.message : t('errUploadFailed'),
-                }
-              : q
-          )
-        );
+    let next = 0;
+    const submit = async () => {
+      while (next < files.length) {
+        const i = next++;
+        const update = (patch: Partial<BatchUploadItem>) => setBatchQueue(items =>
+          items.map(q => q.id === queueItems[i].id ? { ...q, ...patch } : q));
+        update({ status: 'uploading' });
+        try {
+          const accepted = await api.uploadDocumentAsync(files[i], templateId, provider);
+          update({ documentId: accepted.document_id, progress: accepted.progress });
+        } catch (err) {
+          update({ status: 'error', error: err instanceof Error ? err.message : t('errUploadFailed') });
+        }
       }
-    }
-
-    void loadWorkspaceData();
+    };
+    await Promise.all(Array.from({ length: Math.min(3, files.length) }, submit));
   };
 
   const handleLoadDemo = async (sampleKey: string, provider: SelectableProvider) => {
@@ -252,6 +278,7 @@ function App() {
     setErrorMessage(null);
     try {
       await api.deleteDocument(documentId);
+      setBatchQueue(items => items.filter(item => item.documentId !== documentId));
       setDocuments((prev) => prev.filter((d) => d.id !== documentId));
       if (activeDoc?.id === documentId) {
         setActiveDoc(null);
@@ -272,6 +299,9 @@ function App() {
       void loadWorkspaceData();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : t('errReExtractFailed'));
+      void loadWorkspaceData({ preserveError: true });
+      const latest = await api.getDocument(activeDoc.id).catch(() => null);
+      if (latest) setActiveDoc(current => current?.id === latest.id ? latest : current);
     } finally {
       setReExtracting(false);
     }

@@ -165,13 +165,14 @@ def _classify_heuristic(
 
         # 3. 文件名弱提示加权
         fname_l = filename.lower()
-        if tpl.category == "finance" and any(w in fname_l for w in ("inv", "发票", "receipt", "bill")):
+        is_bol = re.search(r"(?<![a-z])(?:bill[\W_]*of[\W_]*lading|waybill|bol|[mh]?bl|awb)(?![a-z])", fname_l)
+        if tpl.category == "finance" and not is_bol and any(w in fname_l for w in ("inv", "发票", "receipt", "bill")):
             score += 3.0
         elif tpl.category == "legal" and any(w in fname_l for w in ("contract", "msa", "agreement", "合同", "协议")):
             score += 3.0
         elif tpl.category == "hr" and any(w in fname_l for w in ("resume", "cv", "简历")):
             score += 3.0
-        elif tpl.category == "logistics" and any(w in fname_l for w in ("waybill", "bol", "awb", "运单", "提单")):
+        elif tpl.category == "logistics" and (is_bol or "运单" in fname_l or "提单" in fname_l):
             score += 3.0
 
         scores.append(score)

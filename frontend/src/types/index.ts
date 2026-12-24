@@ -20,7 +20,7 @@ export type ProviderType = 'openai' | 'gemini' | 'claude' | 'custom' | 'demo';
 export type ByokProvider = 'openai' | 'gemini' | 'claude' | 'custom';
 export type SelectableProvider = 'auto' | ProviderType;
 export type ReviewAction = 'save_draft' | 'approve' | 'reject' | 'reopen';
-export type ExportFormat = 'xlsx' | 'csv' | 'json';
+export type ExportFormat = 'ledger' | 'xlsx' | 'csv' | 'json';
 export type NavTab = 'workspace' | 'templates' | 'analytics';
 
 export interface RuntimeByokConfig {
@@ -39,7 +39,8 @@ export interface TableColumnDef {
 
 export interface ValidationRule {
   id: string;
-  type: 'math_sum' | 'table_sum' | 'date_order' | 'regex';
+  type: 'math_sum' | 'table_sum' | 'date_order' | 'regex' | 'bol';
+  aliases?: Record<string, string>;
   name_zh?: string;
   name_en?: string;
   severity?: 'error' | 'warning';
@@ -173,7 +174,9 @@ export interface BatchUploadItem {
   filename: string;
   status: 'queued' | 'uploading' | 'done' | 'error';
   documentId?: string;
+  progress?: number;
   routedTemplateName?: string;
+  templateId?: string;
   autoClassified?: boolean;
   error?: string;
 }
@@ -259,6 +262,7 @@ export interface DocumentListItem {
   auto_classified?: boolean;
   classification_confidence?: number | null;
   classification_reason?: string | null;
+  has_results: boolean;
   low_confidence_count: number;
   modified_fields_count: number;
   accuracy_score: number | null;

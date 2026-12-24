@@ -34,7 +34,7 @@ class ExportDownloadRequest(BaseModel):
     """单份或批量导出请求。"""
 
     document_ids: list[str] = Field(..., min_length=1)
-    format: Literal["xlsx", "csv", "json"] = "xlsx"
+    format: Literal["ledger", "xlsx", "csv", "json"] = "xlsx"
     include_audit: bool = True
     allow_draft: bool = Field(
         default=False,
@@ -201,6 +201,16 @@ def export_documents(
     file_prefix = "docpulse_draft_export" if export_scope == "draft" else "docpulse_approved_export"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
+    if payload.format == "ledger":
+        from app.services.ledger import build_ledger
+        if len(docs) != len(set(payload.document_ids)):
+            raise HTTPException(404, "部分单据不存在，请刷新后重试")
+        return StreamingResponse(
+            build_ledger(docs, bool(unapproved_docs)),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"X-DocPulse-Export-Scope": export_scope, "Content-Disposition": f'attachment; filename="BL_{export_scope}_{timestamp}.xlsx"'},
+        )
+
     if payload.format == "json":
         body = {
             "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -243,7 +253,7 @@ def export_documents(
                 item["key"]: item.get("value", "")
                 for item in ((ext.reviewed_fields if ext else []) or [])
             }
-            acc_pct = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+            acc_pct = f"{ext.accuracy_score:.1%}" if ext and ext.accuracy_score is not None and doc.status != "failed" else ""
             delivery_state = "Approved" if doc.status == "approved" else "Draft (Unapproved)"
             writer.writerow(
                 [
@@ -310,7 +320,7 @@ def export_documents(
             item["key"]: item.get("value", "")
             for item in ((ext.reviewed_fields if ext else []) or [])
         }
-        acc_str = f"{round((ext.accuracy_score if ext else 1.0) * 100, 1)}%"
+        acc_str = f"{ext.accuracy_score:.1%}" if ext and ext.accuracy_score is not None and doc.status != "failed" else ""
         delivery_state = "Approved" if doc.status == "approved" else "Draft (Unapproved)"
         row_values = [
             doc.id,
