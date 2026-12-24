@@ -107,10 +107,12 @@ class Settings(BaseSettings):
 
 settings = Settings()
 PUBLIC_DEMO = (
-    os.getenv("RAILWAY_PUBLIC_DOMAIN") == "docpulse-ai-production.up.railway.app"
-    and settings.enable_demo_mode and not settings.docpulse_users
+    os.getenv("RAILWAY_PROJECT_ID") == "245030fa-3b91-4180-bf85-b16858a18aa3"
+    and os.getenv("RAILWAY_ENVIRONMENT_ID") == "fe1a4586-406c-4650-809c-8f4360c1d92a"
+    and not settings.docpulse_users
 )
 if PUBLIC_DEMO:
+    settings.enable_demo_mode = True
     # Visitors may use their own keys, never credentials from the host.
     settings.openai_api_key = settings.gemini_api_key = settings.anthropic_api_key = ""
     settings.custom_llm_api_key = settings.deepseek_api_key = settings.custom_llm_base_url = ""
