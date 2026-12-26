@@ -589,6 +589,7 @@ const BUILTIN_TEMPLATE_NAMES_EN: Record<string, string> = {
   tpl_invoice_cn: 'Commercial Invoice / Receipt',
   tpl_contract_cn: 'Commercial Contract Key Clauses',
   tpl_resume_cn: 'Candidate Resume Parser',
+  tpl_bill_of_lading: 'Ocean Bill of Lading',
 };
 
 const BUILTIN_FIELD_LABELS_EN: Record<string, string> = {
@@ -622,6 +623,23 @@ const BUILTIN_FIELD_LABELS_EN: Record<string, string> = {
   latest_company: 'Latest Company & Title',
   core_skills: 'Core Technical Skills',
   expected_salary: 'Expected Compensation',
+
+  bl_number: 'B/L Number',
+  shipper: 'Shipper',
+  consignee: 'Consignee',
+  notify_party: 'Notify Party',
+  vessel: 'Vessel Name',
+  voyage: 'Voyage No.',
+  port_of_loading: 'Port of Loading (POL)',
+  port_of_discharge: 'Port of Discharge (POD)',
+  container_numbers: 'Container Numbers',
+  container_count: 'Container Count',
+  package_count: 'Package Count',
+  package_unit: 'Package Unit',
+  gross_weight_kg: 'Gross Weight (KG)',
+  volume_cbm: 'Volume (CBM)',
+  goods_description: 'Goods Description',
+  shipped_date: 'Shipped on Board Date',
 };
 
 const BUILTIN_FIELD_DESC_EN: Record<string, string> = {
@@ -655,6 +673,23 @@ const BUILTIN_FIELD_DESC_EN: Record<string, string> = {
   latest_company: 'Most recent employer name and role',
   core_skills: 'Comma-separated technical skill keywords',
   expected_salary: 'Target salary or compensation range',
+
+  bl_number: 'Carrier Bill of Lading reference number',
+  shipper: 'Shipper legal company name (excluding address and contact details)',
+  consignee: 'Consignee legal company name or To Order heading',
+  notify_party: 'Notify party legal company name',
+  vessel: 'Ocean vessel name without voyage suffix',
+  voyage: 'Voyage number with direction letter (without V. prefix)',
+  port_of_loading: 'Port of loading name (city/port only)',
+  port_of_discharge: 'Port of discharge name (city/port only)',
+  container_numbers: 'Comma-separated ISO container IDs across all pages (excluding seal numbers)',
+  container_count: 'Declared total integer number of containers',
+  package_count: 'Total shipment package count (numeric)',
+  package_unit: 'Standardized package unit (e.g. CTNS, DRUMS, ISO TANKS)',
+  gross_weight_kg: 'Total shipment gross weight normalized in KG',
+  volume_cbm: 'Total shipment measurement normalized in CBM',
+  goods_description: 'Concise cargo commodity name',
+  shipped_date: 'Shipped on board date formatted as YYYY-MM-DD',
 };
 
 function detectInitialLocale(): Locale {
