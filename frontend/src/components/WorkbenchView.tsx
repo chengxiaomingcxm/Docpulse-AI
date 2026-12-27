@@ -61,7 +61,7 @@ interface WorkbenchViewProps {
     fields: ReviewFieldPatch[];
     action: ReviewAction;
     reviewer_note: string;
-  }) => Promise<void>;
+  }) => Promise<boolean | undefined>;
   onResetReview: () => Promise<void>;
   onExportDocument: (format: ExportFormat, allowDraft?: boolean) => Promise<void>;
   onWebhookDelivered: () => void;
@@ -609,7 +609,7 @@ export function WorkbenchView({
         value: f.value,
         reviewed: f.reviewed,
       }));
-      await onSubmitReview({
+      return onSubmitReview({
         fields: patches,
         action,
         reviewer_note: reviewerNote,
@@ -617,6 +617,12 @@ export function WorkbenchView({
     },
     [liveFields, reviewerNote, onSubmitReview, failed, reExtracting]
   );
+  const exportCurrent = async (format: ExportFormat) => {
+    if (savingReview || reExtracting || exporting) return;
+    if (!isLocked && dirty && !(await triggerSubmit('save_draft'))) return;
+    await onExportDocument(format, !isLocked);
+  };
+
 
   // 全局快捷键：Alt+↓ 跳下一待复核；Ctrl+S 保存草稿
   useEffect(() => {
@@ -708,7 +714,7 @@ export function WorkbenchView({
           <div className="relative">
             <button
               type="button"
-              disabled={exporting}
+              disabled={exporting || savingReview || reExtracting}
               onClick={() => setShowExportMenu((v) => !v)}
               className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition cursor-pointer disabled:opacity-50 ${
                 isLocked
@@ -754,7 +760,7 @@ export function WorkbenchView({
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('xlsx', !isLocked);
+                      void exportCurrent('xlsx');
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
@@ -769,7 +775,7 @@ export function WorkbenchView({
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('csv', !isLocked);
+                      void exportCurrent('csv');
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
@@ -784,7 +790,7 @@ export function WorkbenchView({
                     type="button"
                     onClick={() => {
                       setShowExportMenu(false);
-                      void onExportDocument('json', !isLocked);
+                      void exportCurrent('json');
                     }}
                     className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 cursor-pointer"
                   >
@@ -892,7 +898,7 @@ export function WorkbenchView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={exporting}
+              disabled={exporting || savingReview || reExtracting}
               onClick={() => void onExportDocument('xlsx', false)}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
             >

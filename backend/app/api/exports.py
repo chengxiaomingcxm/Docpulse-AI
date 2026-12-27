@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
+from app.services.ledger import BOL_EN, build_ledger
 from app.models import Document, WebhookLog
 from app.services.url_security import validate_outbound_url
 
@@ -34,6 +35,7 @@ class ExportDownloadRequest(BaseModel):
     """单份或批量导出请求。"""
 
     document_ids: list[str] = Field(..., min_length=1)
+    lang: Literal["zh", "en"] = "zh"
     format: Literal["ledger", "xlsx", "csv", "json"] = "xlsx"
     include_audit: bool = True
     allow_draft: bool = Field(
@@ -127,7 +129,52 @@ def _format_cell_value(val: Any) -> Any:
     return "" if val is None else val
 
 
-def _collect_table_rows(docs: list[Document]) -> tuple[list[str], list[list[Any]]]:
+TEMPLATE_NAMES_EN = {
+    "tpl_invoice_cn": "Commercial Invoice / Receipt",
+    "tpl_contract_cn": "Commercial Contract Key Clauses",
+    "tpl_resume_cn": "Candidate Resume Parser",
+    "tpl_bill_of_lading": "Ocean Bill of Lading",
+}
+FIELD_LABELS_EN = {
+    **BOL_EN,
+    "invoice_number": "Invoice Number",
+    "issue_date": "Issue Date",
+    "buyer_name": "Buyer / Bill To",
+    "buyer_tax_id": "Buyer Tax ID / EIN",
+    "seller_name": "Seller / Vendor",
+    "item_summary": "Primary Line Item",
+    "amount_excl_tax": "Subtotal (Excl. Tax)",
+    "tax_amount": "Tax Amount",
+    "total_amount": "Total Amount Due",
+    "line_items": "Line Items Table",
+    "contract_title": "Contract Title",
+    "contract_no": "Contract Number",
+    "party_a": "Client (Party A)",
+    "party_b": "Vendor (Party B)",
+    "contract_amount": "Total Contract Value",
+    "effective_date": "Effective Date",
+    "delivery_deadline": "Delivery Deadline",
+    "payment_terms": "Payment Terms & Schedule",
+    "liability_clause": "Liability & Governing Law",
+    "candidate_name": "Candidate Name",
+    "target_role": "Target Role",
+    "phone": "Phone Number",
+    "email": "Email Address",
+    "years_experience": "Years of Experience",
+    "education": "Highest Education",
+    "latest_company": "Latest Company & Title",
+    "core_skills": "Core Technical Skills",
+    "expected_salary": "Expected Compensation",
+}
+
+
+def _export_label(doc, item, lang, fallback):
+    if lang == "en" and doc.template_id in TEMPLATE_NAMES_EN:
+        return FIELD_LABELS_EN.get(item.get("key"), fallback)
+    return fallback
+
+
+def _collect_table_rows(docs: list[Document], lang="zh") -> tuple[list[str], list[list[Any]]]:
     """汇总所有待导出文档中的 table 明细行，返回 (动态子列 key 列表, 明细行数据)。"""
     sub_cols: list[str] = []
     rows_out: list[tuple[Document, str, int, dict[str, Any]]] = []
@@ -143,7 +190,7 @@ def _collect_table_rows(docs: list[Document]) -> tuple[list[str], list[list[Any]
                     for k in row.keys():
                         if not str(k).startswith("_") and k not in sub_cols:
                             sub_cols.append(str(k))
-                    rows_out.append((doc, field_label, idx, row))
+                    rows_out.append((doc, _export_label(doc, item, lang, field_label), idx, row))
 
     if not rows_out:
         return [], []
@@ -162,7 +209,7 @@ def _collect_table_rows(docs: list[Document]) -> tuple[list[str], list[list[Any]
     return sub_cols, matrix
 
 
-def _collect_field_columns(docs: list[Document]) -> list[tuple[str, str]]:
+def _collect_field_columns(docs: list[Document], lang="zh") -> list[tuple[str, str]]:
     """汇总所有待导出文档涉及的字段列（保持首次出现顺序），返回 [(key, label)]。"""
     seen: dict[str, str] = {}
     for doc in docs:
@@ -170,7 +217,7 @@ def _collect_field_columns(docs: list[Document]) -> list[tuple[str, str]]:
         for item in (ext.reviewed_fields if ext else []) or []:
             k = str(item.get("key", ""))
             if k and k not in seen:
-                seen[k] = str(item.get("label") or k)
+                seen[k] = _export_label(doc, item, lang, str(item.get("label") or k))
     return list(seen.items())
 
 
@@ -202,11 +249,10 @@ def export_documents(
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     if payload.format == "ledger":
-        from app.services.ledger import build_ledger
         if len(docs) != len(set(payload.document_ids)):
             raise HTTPException(404, "部分单据不存在，请刷新后重试")
         return StreamingResponse(
-            build_ledger(docs, bool(unapproved_docs)),
+            build_ledger(docs, bool(unapproved_docs), payload.lang),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"X-DocPulse-Export-Scope": export_scope, "Content-Disposition": f'attachment; filename="BL_{export_scope}_{timestamp}.xlsx"'},
         )
@@ -229,8 +275,12 @@ def export_documents(
             },
         )
 
-    field_cols = _collect_field_columns(docs)
+    def template_name(doc):
+        if payload.lang == "en" and doc.template_id in TEMPLATE_NAMES_EN:
+            return TEMPLATE_NAMES_EN[doc.template_id]
+        return doc.template.name if doc.template else doc.template_id
 
+    field_cols = _collect_field_columns(docs, payload.lang)
     if payload.format == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -259,7 +309,7 @@ def export_documents(
                 [
                     doc.id,
                     doc.filename,
-                    doc.template.name if doc.template else doc.template_id,
+                    template_name(doc),
                     doc.status,
                     delivery_state,
                     acc_pct,
@@ -325,7 +375,7 @@ def export_documents(
         row_values = [
             doc.id,
             doc.filename,
-            doc.template.name if doc.template else doc.template_id,
+            template_name(doc),
             doc.status,
             delivery_state,
             doc.provider,
@@ -380,7 +430,7 @@ def export_documents(
                         doc.id,
                         doc.filename,
                         diff.get("key", ""),
-                        diff.get("label", ""),
+                        _export_label(doc, diff, payload.lang, diff.get("label", "")),
                         _format_cell_value(diff.get("old_value", "")),
                         _format_cell_value(diff.get("new_value", "")),
                         diff.get("edited_at", ""),
@@ -396,7 +446,7 @@ def export_documents(
             ws_audit.column_dimensions[col_letter].width = min(46, max(16, max_len + 4))
 
     # Sheet 3（按需）：多行商品/费用明细表（Line_Items）
-    sub_cols, table_matrix = _collect_table_rows(docs)
+    sub_cols, table_matrix = _collect_table_rows(docs, payload.lang)
     if table_matrix:
         ws_items = wb.create_sheet(title="Line_Items")
         item_headers = [

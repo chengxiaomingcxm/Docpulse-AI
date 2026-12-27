@@ -245,7 +245,7 @@ export function Header({
         </button>
 
         <a
-          href="https://www.upwork.com/freelancers/~01e79ad52fe73d607e"
+          href="https://chengxiaoming.dev/"
           target="_blank"
           rel="noopener noreferrer"
           className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition shadow-2xs"

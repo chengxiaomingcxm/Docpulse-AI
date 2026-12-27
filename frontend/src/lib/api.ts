@@ -190,6 +190,7 @@ export const api = {
         format,
         include_audit: includeAudit,
         allow_draft: allowDraft,
+        lang: document.documentElement.lang === 'en' ? 'en' : 'zh',
       }),
     });
     if (!res.ok) {

@@ -332,8 +332,10 @@ function App() {
       else if (payload.action === 'reject') showToast(t('toastRejected'));
       else if (payload.action === 'reopen') showToast(t('toastReopened'));
       else showToast(t('toastDraftSaved'));
+      return true;
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : t('errReviewFailed'));
+      return false;
     } finally {
       setSavingReview(false);
     }
