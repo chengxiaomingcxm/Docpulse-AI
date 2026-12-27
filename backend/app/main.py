@@ -32,7 +32,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="Model-Agnostic AI Document Extraction & Human-in-the-Loop Diff Review Workbench API (BYOK: OpenAI, Gemini, Claude & Self-Hosted LLMs)",
-    version="0.1.0",
+    version="0.1.1",
     lifespan=lifespan,
 )
 

@@ -1,0 +1,21 @@
+DocPulse AI | Data and privacy
+
+Use the training examples first. Only process files you are authorized to use.
+Follow your organization's data handling and retention requirements.
+
+The Windows program runs a local service on 127.0.0.1. Local installation
+does not guarantee offline processing. Cloud extraction and AI questions can
+send document images, text and questions to the selected provider. Provider
+retention policies and usage fees may apply. Do not use confidential files
+until your organization approves the configuration. Review the destination
+before enabling any external integration.
+
+Keys entered through the browser are passed to the local service for requests.
+Close the tab after use. Do not share keys, configuration files or storage.
+Existing settings in %LOCALAPPDATA%\DocPulseAI may also affect this version.
+
+Originals, rendered pages and review history can remain under
+%LOCALAPPDATA%\DocPulseAI\storage after shutdown. Protect this folder and
+separately saved exports. Closing the browser does not stop the service.
+Press Ctrl+C in the console after processing. Removing the extracted program
+folder does not erase stored data. Back up required records before cleanup.

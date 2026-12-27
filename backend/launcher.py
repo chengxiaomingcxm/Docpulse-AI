@@ -36,7 +36,7 @@ def run():
         port = sock.getsockname()[1]
         port_file.write_text(str(port))
         threading.Thread(target=open_ready, args=(port_file,), daemon=True).start()
-        print(f"DocPulse AI · http://127.0.0.1:{port} · Ctrl+C 退出")
+        print(f"DocPulse AI - http://127.0.0.1:{port} - Ctrl+C to stop")
         uvicorn.Server(uvicorn.Config(app, loop="asyncio", http="h11", ws="none")).run(sockets=[sock])
 
 
@@ -55,7 +55,7 @@ def open_ready(port_file):
         except (OSError, ValueError):
             pass
         time.sleep(.2)
-    print("未能连接本地服务，请查看首次启动的窗口。")
+    print("Cannot connect. Check the first DocPulse AI window.")
 
 
 if __name__ == "__main__":
@@ -64,4 +64,4 @@ if __name__ == "__main__":
     except Exception:
         import traceback
         traceback.print_exc()
-        input("启动失败，按 Enter 关闭")
+        input("Startup failed. Press Enter to close.")

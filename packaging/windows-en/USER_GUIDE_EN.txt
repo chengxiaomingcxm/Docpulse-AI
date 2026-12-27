@@ -1,0 +1,28 @@
+DocPulse AI | Ocean freight review
+
+Use one file per shipment, including continuation pages. Select Ocean Bill of
+Lading explicitly for scans. Start with one sample, then try all five files
+in Samples as a batch. Keep the program open until processing finishes.
+
+Practice without a key
+Demo mode lets you try the workflow. It does not reliably read scans. Enter
+missing values from the original. For sample 01, compare COAU70001001,
+one container DEMU1002345, 80 DRUMS, 16,560 kg and 20 CBM. SL01001 is a seal.
+Sample 02 has two tanks. Keep package totals separate by unit.
+
+Model-assisted extraction
+Read PRIVACY_NOTICE.txt. Use Set BYOK Key to enter your own approved vision
+provider key and choose that provider. Check charges and provider terms first.
+Local Windows OCR may help locate text if English OCR is installed. Always
+check highlights, all pages, weights, units and container IDs against the file.
+
+Export
+Enter the B/L number before exporting the ledger. Resolve blocking checks and
+approve only after verifying all fields. Select approved shipments for a final
+ledger. The ledger keeps the newest upload per B/L number. Check Review Log
+for exclusions and warnings. TON is treated as metric. Open in Excel with
+calculation enabled for totals. Individual Excel exports include field values
+and, when enabled, an audit trail. Drafts are not approved records.
+
+No separate Python or Node installation is needed. Use the language control
+to switch languages. A different browser or local port may reset preferences.

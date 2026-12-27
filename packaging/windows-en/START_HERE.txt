@@ -1,0 +1,15 @@
+DocPulse AI 0.1.1 | Windows x64 | Quick start
+
+1. Extract the entire ZIP. Keep _internal beside DocPulseAI.exe.
+2. Run DocPulseAI.exe. Leave the console open. If the browser does not open,
+   copy the address shown in the console into your browser. The program is
+   unsigned. Follow your IT team's software approval process.
+3. Choose EN and Ocean Bill of Lading. Try Demo with the first JPG in Samples.
+   Demo results are simulated. For scan extraction, read PRIVACY_NOTICE.txt
+   before configuring a model.
+4. Review the original, enter missing fields and export a draft. See
+   USER_GUIDE_EN.txt for a worked example.
+5. Wait for processing to finish. Press Ctrl+C in the console to stop.
+
+All five samples are for training only. Do not use them for shipping or billing.
+Product information and contact: https://chengxiaoming.dev
