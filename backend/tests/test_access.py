@@ -90,3 +90,34 @@ def test_railway_visitors_are_isolated(monkeypatch):
         client.cookies.clear()
         assert client.get(path).status_code == 404
         assert client.get("/api/documents").json() == []
+
+
+def test_public_demo_accepts_https_behind_reverse_proxy(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import access
+    from app.main import app
+
+    monkeypatch.setattr(access, "PUBLIC_DEMO", True)
+    # 模拟容器内收到反向代理转发的 http 请求 + X-Forwarded-Proto: https + 自定义域名
+    with TestClient(app, base_url="http://docpulse.custom.dev") as client:
+        ok = client.post(
+            "/api/documents/upload-async",
+            headers={
+                "Origin": "https://docpulse.custom.dev",
+                "X-Forwarded-Proto": "https",
+            },
+            files={"file": ("scan.png", png_bytes(), "image/png")},
+            data={"template_id": "tpl_bill_of_lading", "provider": "demo"},
+        )
+        assert ok.status_code == 202
+
+        blocked = client.post(
+            "/api/documents/upload-async",
+            headers={
+                "Origin": "https://evil.example.com",
+                "X-Forwarded-Proto": "https",
+            },
+            files={"file": ("scan.png", png_bytes(), "image/png")},
+            data={"template_id": "tpl_bill_of_lading", "provider": "demo"},
+        )
+        assert blocked.status_code == 403

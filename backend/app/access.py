@@ -138,6 +138,18 @@ class DemoSessions:
             record["last"] = time.monotonic()
 
 
+def _same_origin_candidates(request: Request) -> set[str]:
+    """返回当前请求的同源 Origin 候选集合，兼容反向代理（Railway / Nginx / Cloudflare）后的 HTTPS 终止。"""
+    candidates = {str(request.base_url).rstrip("/")}
+    fwd_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    scheme = fwd_proto if fwd_proto in {"http", "https"} else request.url.scheme
+    fwd_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    host = fwd_host or request.headers.get("host", "").strip() or request.url.netloc
+    if scheme and host:
+        candidates.add(f"{scheme}://{host}".rstrip("/"))
+    return candidates
+
+
 class AccountAccess:
     def __init__(self, app):
         self.app = app
@@ -155,7 +167,7 @@ class AccountAccess:
                     for o in settings.docpulse_public_demo_origin.split(",")
                     if o.strip()
                 }
-                allowed_demo_origins = configured_origins or {str(request.base_url).rstrip("/")}
+                allowed_demo_origins = _same_origin_candidates(request) | configured_origins
                 if origin and origin.rstrip("/") not in allowed_demo_origins:
                     return await Response(status_code=403)(scope, receive, send)
             if not (request.url.path in {"/", "/index.html"} or request.url.path.startswith(("/api/", "/static/pages/"))):
@@ -178,10 +190,10 @@ class AccountAccess:
 
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
-            allowed = {str(request.base_url).rstrip("/")}
+            allowed = _same_origin_candidates(request)
             if not settings.docpulse_users and settings.app_env == "development":
                 allowed.update({"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"})
-            if origin and origin not in allowed:
+            if origin and origin.rstrip("/") not in allowed:
                 return await Response(status_code=403)(scope, receive, send)
         token = account_root.set(STORAGE_DIR / f"account_{name}" if settings.docpulse_users else None)
         try:
