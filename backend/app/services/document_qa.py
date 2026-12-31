@@ -868,8 +868,8 @@ def _ask_with_demo(
                 suggested_followups=followups,
                 provider="demo",
                 model_name="builtin-demo-qa",
-                prompt_tokens=380,
-                completion_tokens=165,
+                prompt_tokens=0,
+                completion_tokens=0,
             )
 
     # 通用电子 PDF 轻量行级检索（适配自由提问 & 用户在 Demo 模式下上传的自定义 PDF）
@@ -934,8 +934,8 @@ def _ask_with_demo(
             suggested_followups=followups,
             provider="demo",
             model_name="builtin-demo-qa",
-            prompt_tokens=310,
-            completion_tokens=140,
+            prompt_tokens=0,
+            completion_tokens=0,
         )
 
     # 严格防幻觉拒答（Strict Abstention）：文档中未检索到依据时明确说明
@@ -962,6 +962,6 @@ def _ask_with_demo(
         suggested_followups=followups,
         provider="demo",
         model_name="builtin-demo-qa",
-        prompt_tokens=220,
-        completion_tokens=90,
+        prompt_tokens=0,
+        completion_tokens=0,
     )

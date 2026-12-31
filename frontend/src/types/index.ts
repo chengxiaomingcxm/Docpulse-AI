@@ -84,7 +84,7 @@ export interface TemplateBreakdownItem {
   template_name: string;
   doc_count: number;
   approved_count: number;
-  avg_accuracy_pct: number;
+  avg_accuracy_pct: number | null;
   total_edits: number;
 }
 
@@ -105,13 +105,15 @@ export interface TopEditedFieldItem {
 
 export interface AnalyticsOverview {
   total_documents: number;
+  demo_documents?: number;
+  real_documents?: number;
   approved_documents: number;
   reviewing_documents: number;
   rejected_documents: number;
   total_pages: number;
   total_fields_extracted: number;
   total_human_edits: number;
-  avg_accuracy_pct: number;
+  avg_accuracy_pct: number | null;
   avg_latency_ms: number;
   total_tokens: number;
   estimated_cost_usd: number;
@@ -320,6 +322,7 @@ export interface SystemStatus {
   providers: Record<ProviderType, ProviderStatusInfo>;
   template_count: number;
   document_count: number;
+  public_demo?: boolean;
 }
 
 export interface QACitationItem {

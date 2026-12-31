@@ -9,7 +9,7 @@
 ![Docker](https://img.shields.io/badge/Deploy-Single%20Container%20Docker-2496ed)
 [![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 
-**DocPulse AI** is a production-ready **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification platform built for real enterprise workflows — commercial invoices (with multi-row line items), legal contracts, candidate resumes, logistics waybills, and custom industry documents.
+**DocPulse AI** is a self-hosted **Intelligent Document Processing (IDP)** and **Human-in-the-Loop (HITL)** verification workbench built for real team workflows — commercial invoices (with multi-row line items), legal contracts, candidate resumes, logistics waybills, and custom industry documents.
 
 Unlike fragile LLM chat wrappers, DocPulse AI closes the complete end-to-end production loop:
 
@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/2edae650-d868-461d-9c83-9b15b0f602a1
 - **Strict Anti-Hallucination Abstention**: Distinguishes `Grounded · N source(s)` vs `Not in document` (refuses to fabricate facts), with 1-click **Add to Reviewer Notes** and zero-key demo support.
 
 ### 5. Model-Agnostic AI Routing & In-Browser Session BYOK
-- **In-Browser Session BYOK**: Visitors can click **`Set BYOK Key`** in the top bar to test their own real PDFs/images with **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-2.5-flash`)**, **Anthropic Claude (`claude-3-5-sonnet`)**, or **Custom OpenAI-Compatible** endpoints. Keys stay strictly in `sessionStorage` and are sent via per-request `X-BYOK-*` headers — never stored or logged on the server.
+- **In-Browser Session BYOK**: Visitors can click **`Set BYOK Key`** in the top bar to test their own real PDFs/images with **OpenAI (`gpt-4o` / `gpt-4o-mini`)**, **Google Gemini (`gemini-3.5-flash-lite`)**, **Anthropic Claude (`claude-3-5-sonnet`)**, or **Custom OpenAI-Compatible** endpoints. Keys stay strictly in `sessionStorage` and are sent via per-request `X-BYOK-*` headers — never stored or logged on the server.
 - **Private / Self-Hosted Ready**: Connect local **Ollama / vLLM** or **Azure OpenAI** via `CUSTOM_LLM_BASE_URL` for zero external data egress (GDPR / HIPAA friendly).
 - **Zero-Key Bilingual Commercial Demo**: Includes a dismissible **15-second guided tour** and auto-generated English & Chinese commercial samples (3-row SaaS Invoice, 2-page MSA Contract, Tech Resume).
 
@@ -75,7 +75,7 @@ https://github.com/user-attachments/assets/2edae650-d868-461d-9c83-9b15b0f602a1
 - **Developer REST API Modal & Production Webhooks**:
   - Click **`API`** in the header to copy ready-to-run `cURL`, `Python`, `Node.js`, and **HMAC-SHA256 verification** code for any template (or `auto`).
   - Webhook delivery includes `X-DocPulse-Timestamp` + `X-DocPulse-Signature` (`t=<ts>,v1=<hmac_sha256>`), custom signing secret, simulated/live push, delivery logs, and **1-click retry**.
-- **ROI & Prompt Tuning Analytics**: Computes first-pass AI field accuracy from real human diffs, labor minutes saved, token cost, per-engine latency, and **Top Corrected Fields**.
+- **ROI & Prompt Tuning Analytics**: Computes approved-document human agreement (unedited field rate) from real human diffs, labor minutes saved, real API token cost (demo runs excluded), per-engine latency, and **Top Corrected Fields**.
 
 ---
 
@@ -149,13 +149,13 @@ Interactive OpenAPI / Swagger docs are served at **`/docs`**.
 | `POST /api/documents/upload-async` | Asynchronous upload returning `202 Accepted` + `document_id` |
 | `GET /api/documents/{id}/status` | Live 4-step job progress (`rendering` → `classifying` → `extracting` → `validating` → `completed`) |
 | `POST /api/documents/demo/{sample_key}` | Generate & extract built-in bilingual commercial PDFs (`invoice` / `contract` / `resume`) |
-| `PATCH /api/documents/{id}/review` | Save human edits (flat + `table` rows), recompute Diff & accuracy, approve/reject/reopen |
+| `PATCH /api/documents/{id}/review` | Save human edits (flat + `table` rows), recompute Diff & human agreement, approve/reject/reopen |
 | `POST /api/documents/{id}/ask` | Grounded multi-turn document Q&A with clickable BBox citations |
 | `GET/POST/PUT/DELETE /api/templates` | No-code extraction template & validation rule CRUD |
 | `POST /api/exports/download` | Single/batch export to 3-sheet `.xlsx` (`Extracted_Data`, `Diff_Audit_Trail`, `Line_Items`), `.csv`, `.json` |
 | `POST /api/exports/webhook` | Push HMAC-SHA256 signed JSON payload to simulated or SSRF-checked HTTP(S) endpoint |
 | `POST /api/exports/webhook/{log_id}/retry` | Retry a previous Webhook delivery (secret passed via JSON body or `X-DocPulse-Signing-Secret` header) |
-| `GET /api/analytics/overview` | ROI metrics, first-pass AI accuracy, latency/tokens by engine & top corrected fields |
+| `GET /api/analytics/overview` | ROI metrics, approved-document human agreement, real API latency/tokens & top corrected fields |
 
 ---
 
@@ -211,7 +211,7 @@ npm run dev
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI API base URL |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI Vision model ID |
 | `GEMINI_API_KEY` | `""` | Google Gemini API key (multimodal PDF/image + 2D BBox grounding) |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID |
 | `ANTHROPIC_API_KEY` | `""` | Anthropic Claude API key (high-accuracy contracts & complex layouts) |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic API base URL |
 | `ANTHROPIC_MODEL` | `claude-3-5-sonnet-latest` | Claude model ID |
@@ -219,6 +219,9 @@ npm run dev
 | `CUSTOM_LLM_API_KEY` | `""` | API key for custom endpoint (optional for local Ollama) |
 | `CUSTOM_LLM_MODEL` | `""` | Model ID for custom endpoint |
 | `ENABLE_DEMO_MODE` | `true` | Enables zero-key bilingual commercial sample demos |
+| `DOCPULSE_USERS` | `{}` | JSON map of HTTP Basic account credentials (`{"alice":"24+char-token"}`); required for Docker / network access, with per-account isolated SQLite DB & file storage |
+| `DOCPULSE_PUBLIC_DEMO` | `false` | Explicitly enables isolated ephemeral public demo sessions (only takes effect when `DOCPULSE_USERS` is empty) |
+| `DOCPULSE_PUBLIC_DEMO_ORIGIN` | `""` | Optional comma-separated allowed `Origin` values for public demo write requests (defaults to same-origin) |
 | `ALLOW_PRIVATE_NETWORK_URLS` | `false` | SSRF guard switch — keep `false` on public cloud; set `true` only in isolated on-premise networks for local Ollama/ERP |
 
 ---
@@ -229,8 +232,8 @@ Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](./
 
 | Job | What it proves |
 | :--- | :--- |
-| **Backend** | `ruff` runtime-error gate → `pytest` (79 cases) → the same suite through `tests/run_all.py`, proving the suite has no pytest-only dependency |
-| **Frontend** | `oxlint` → `vitest` (18 validation-engine cases) → `tsc -b` + production `vite build` |
+| **Backend** | `ruff` runtime-error gate → `pytest` (112 cases) → the same suite through `tests/run_all.py`, proving the suite has no pytest-only dependency |
+| **Frontend** | `oxlint` → `vitest` (24 cases) → `tsc -b` + production `vite build` |
 
 Run it locally:
 
@@ -287,7 +290,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 contracts
 │   │   ├── seed.py              # Built-in templates & validation rules seeder
 │   │   └── main.py              # FastAPI app + single-container SPA hosting
-│   └── tests/                   # pytest suite (79 cases) + framework-free run_all.py runner
+│   └── tests/                   # pytest suite (112 cases) + framework-free run_all.py runner
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
@@ -309,9 +312,11 @@ workbench**: it is production-shaped in the parts that matter for document work 
 deterministic validation, Diff audit trail, HMAC-signed webhooks, SSRF protection) and
 deliberately out of scope in the parts below. These are boundaries, not hidden defects:
 
-- **No built-in authentication or multi-tenancy.** Deploy it behind an authenticating reverse
-  proxy (OIDC / Basic Auth / VPN) inside one team's VPC. Anyone who can reach the API can read
-  every stored document.
+- **Lightweight built-in authentication only (no OAuth/SSO/RBAC).** Network and Docker
+  deployments require HTTP Basic credentials via `DOCPULSE_USERS`, isolating each account into
+  its own SQLite database and storage directory. There is no OIDC/SAML SSO, user self-signup,
+  or fine-grained role hierarchy — put an authenticating gateway or reverse proxy in front if
+  enterprise IdP integration is required.
 - **SQLite is the shipped default.** `DATABASE_URL` accepts PostgreSQL, but the schema bootstrap
   and migrations have only been exercised against SQLite.
 - **Async execution is in-process.** `/upload-async` schedules work via FastAPI `BackgroundTasks`

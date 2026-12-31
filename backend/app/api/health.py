@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import access
 from app.config import settings
 from app.database import get_db
 from app.models import Document, Template
@@ -51,4 +52,5 @@ def get_system_status(db: Session = Depends(get_db)) -> SystemStatusOut:
         },
         template_count=template_count,
         document_count=document_count,
+        public_demo=bool(access.PUBLIC_DEMO),
     )

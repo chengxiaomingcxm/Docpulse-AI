@@ -23,7 +23,7 @@ export function AnalyticsView({
   analytics,
   onGoToWorkspace,
 }: AnalyticsViewProps) {
-  const { t, localizeTemplateName, localizeFieldLabel } = useI18n();
+  const { locale, t, localizeTemplateName, localizeFieldLabel } = useI18n();
 
   if (!analytics || analytics.total_documents === 0) {
     return (
@@ -72,6 +72,13 @@ export function AnalyticsView({
           {t('analyticsTitle')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500">{t('analyticsSubtitle')}</p>
+        {(analytics.demo_documents ?? 0) > 0 && (
+          <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-1.5 inline-block">
+            {locale === 'zh'
+              ? `当前包含 ${analytics.demo_documents} 份 Demo 演示文档（Demo 数据不计入 Token 消耗与预估 API 费用；人工一致率仅统计已审核通过的文档）。`
+              : `Includes ${analytics.demo_documents} demo sample(s) (excluded from token usage & estimated API cost; human agreement is computed over approved documents only).`}
+          </p>
+        )}
       </section>
 
       {/* 4 张核心 KPI 指标卡 */}
@@ -104,7 +111,7 @@ export function AnalyticsView({
             </div>
           </div>
           <div className="text-2xl font-bold text-emerald-700 tabular-nums">
-            {analytics.avg_accuracy_pct}%
+            {analytics.avg_accuracy_pct === null ? '—' : `${analytics.avg_accuracy_pct}%`}
           </div>
           <p className="text-[11px] text-slate-500">
             {t('kpiAccuracySub', {
@@ -173,7 +180,7 @@ export function AnalyticsView({
                       {t('approvedUnit', { count: item.approved_count })}
                     </span>
                     <span className="font-bold text-indigo-700">
-                      {item.avg_accuracy_pct}%
+                      {item.avg_accuracy_pct === null ? '—' : `${item.avg_accuracy_pct}%`}
                     </span>
                   </div>
                 </div>
@@ -181,7 +188,12 @@ export function AnalyticsView({
                 <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(4, item.avg_accuracy_pct))}%` }}
+                    style={{
+                      width:
+                        item.avg_accuracy_pct === null
+                          ? '0%'
+                          : `${Math.min(100, Math.max(4, item.avg_accuracy_pct))}%`,
+                    }}
                   />
                 </div>
               </div>

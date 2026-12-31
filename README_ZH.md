@@ -9,7 +9,7 @@
 ![Docker](https://img.shields.io/badge/部署-单容器一键私有化部署-2496ed)
 [![CI](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/chengxiaomingcxm/Docpulse-AI/actions/workflows/ci.yml)
 
-**DocPulse AI** 是一套面向企业真实生产场景的 **AI 智能文档处理（IDP）与人工校对（Human-in-the-Loop）全栈工作台**，适用于财务发票（含多行商品明细）、商业合同、候选人简历、跨境物流运单及各类非标行业单据。
+**DocPulse AI** 是一套面向团队私有化落地的 **AI 智能文档处理（IDP）与人工校对（Human-in-the-Loop）全栈工作台**，适用于财务发票（含多行商品明细）、商业合同、候选人简历、跨境物流运单及各类非标行业单据。
 
 区别于市面上常见的对话套壳 Demo，本项目完整打通了企业级落地闭环：
 
@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/ab22b2e7-c5f0-4dd6-a180-df9ebccc2eaa
 - **严格防幻觉拒答机制**：区分 `依据充分 · N 处溯源` 与 `文档未提及`（绝不编造事实），支持**一键加入审核备注**且在免 Key 演示模式下同样可完整体验。
 
 ### 5. 模型无关架构与前端会话级 BYOK（自带密钥）
-- **前端临时 BYOK 弹窗**：点击顶部 **「配置临时 BYOK Key」** 即可填入自己的 **OpenAI (`gpt-4o` / `gpt-4o-mini`)**、**Google Gemini (`gemini-2.5-flash`)**、**Anthropic Claude (`claude-3-5-sonnet`)** 或 **自定义 OpenAI 兼容接口** 立即实测自己的真实 PDF/图片；密钥仅存于浏览器 `sessionStorage`，通过 `X-BYOK-*` 请求头逐次透传，服务端绝不落库、不打日志。
+- **前端临时 BYOK 弹窗**：点击顶部 **「配置临时 BYOK Key」** 即可填入自己的 **OpenAI (`gpt-4o` / `gpt-4o-mini`)**、**Google Gemini (`gemini-3.5-flash-lite`)**、**Anthropic Claude (`claude-3-5-sonnet`)** 或 **自定义 OpenAI 兼容接口** 立即实测自己的真实 PDF/图片；密钥仅存于浏览器 `sessionStorage`，通过 `X-BYOK-*` 请求头逐次透传，服务端绝不落库、不打日志。
 - **私有化与合规部署**：通过 `CUSTOM_LLM_BASE_URL` 即插即用接入内网 **Ollama / vLLM** 或 **Azure OpenAI**，确保敏感财务与法务单据数据不出内网。
 - **免 Key 商业演示与 15 秒引导**：内置可关闭的 3 步快速指引条，一键生成中英文高仿真 3 行明细发票、2 页商业合同与技术简历 PDF。
 
@@ -75,7 +75,7 @@ https://github.com/user-attachments/assets/ab22b2e7-c5f0-4dd6-a180-df9ebccc2eaa
 - **开发者 REST API 抽屉 & 生产级 Webhook**：
   - 点击顶部 **`API`** 按钮，按任意模板（含 `auto`）一键复制 `cURL`、`Python`、`Node.js` 及 **HMAC-SHA256 验签** 示例代码，快速对接 ERP / n8n / Make / Zapier。
   - Webhook 推送附带 `X-DocPulse-Timestamp` 与 `X-DocPulse-Signature`（`t=<ts>,v1=<hmac_sha256>`）签名头，支持自定义 Signing Secret、模拟/真实投递、日志审计与**一键重试**。
-- **ROI 质量与 Prompt 调优看板**：基于人工 Diff 真实反推 **AI 首次字段准确率**、预估节省工时、Token 成本、各引擎耗时以及**高频人工纠错字段排行**。
+- **ROI 质量与 Prompt 调优看板**：基于人工 Diff 统计已审核文档的**人工一致率（未修改率）**、预估节省工时、真实 API Token 成本（Demo 不计入费用）、各引擎耗时以及**高频人工纠错字段排行**。
 
 ---
 
@@ -149,13 +149,13 @@ flowchart LR
 | `POST /api/documents/upload-async` | 异步上传（立即返回 `202 Accepted` 与 `document_id`） |
 | `GET /api/documents/{id}/status` | 查询异步任务 4 步实时进度（`rendering` → `classifying` → `extracting` → `validating` → `completed`） |
 | `POST /api/documents/demo/{sample_key}` | 一键生成并提取中英文内置商业样本（`invoice` / `contract` / `resume`） |
-| `PATCH /api/documents/{id}/review` | 提交人工修订（兼容扁平字段与 `table` 明细行）、重算 Diff/准确率并流转审核状态 |
+| `PATCH /api/documents/{id}/review` | 提交人工修订（兼容扁平字段与 `table` 明细行）、重算 Diff/人工一致率并流转审核状态 |
 | `POST /api/documents/{id}/ask` | 单文档多轮带 BBox 溯源 AI 问答（支持会话 BYOK 透传） |
 | `GET/POST/PUT/DELETE /api/templates` | 自定义提取模板 Schema 与校验规则管理 |
 | `POST /api/exports/download` | 单份/批量导出 3 Sheet `.xlsx`（`Extracted_Data` + `Diff_Audit_Trail` + `Line_Items`）、`.csv`、`.json` |
 | `POST /api/exports/webhook` | 推送带 HMAC-SHA256 签名的标准 JSON 至模拟端点或经 SSRF 校验的 HTTP(S) 地址 |
 | `POST /api/exports/webhook/{log_id}/retry` | 一键重试历史 Webhook 投递（密钥经 JSON Body 或 `X-DocPulse-Signing-Secret` 请求头安全传递） |
-| `GET /api/analytics/overview` | ROI 指标汇总、AI 首次准确率、引擎耗时/Token 与高频纠错字段 |
+| `GET /api/analytics/overview` | ROI 指标汇总、已审核文档人工一致率、真实 API 耗时/Token（不含 Demo）与高频纠错字段 |
 
 ---
 
@@ -215,7 +215,7 @@ npm run dev
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI API 基础地址 |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI 视觉模型 ID |
 | `GEMINI_API_KEY` | `""` | Google Gemini API Key（多模态 PDF/图片解析与 2D BBox 定位） |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini 模型 ID |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini 模型 ID |
 | `ANTHROPIC_API_KEY` | `""` | Anthropic Claude API Key（复杂长合同与高精度视觉提取） |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic API 基础地址 |
 | `ANTHROPIC_MODEL` | `claude-3-5-sonnet-latest` | Claude 模型 ID |
@@ -223,6 +223,9 @@ npm run dev
 | `CUSTOM_LLM_API_KEY` | `""` | 自定义接口密钥（本地 Ollama 可留空） |
 | `CUSTOM_LLM_MODEL` | `""` | 自定义接口模型 ID |
 | `ENABLE_DEMO_MODE` | `true` | 开启零 Key 中英文商业样本演示模式 |
+| `DOCPULSE_USERS` | `{}` | HTTP Basic 账号凭据 JSON 映射（如 `{"alice":"24位以上随机口令"}`）；Docker/网络部署必填，每个账号独立 SQLite 库与文件目录 |
+| `DOCPULSE_PUBLIC_DEMO` | `false` | 显式开启公开免登隔离演示模式（仅在 `DOCPULSE_USERS` 为空时生效） |
+| `DOCPULSE_PUBLIC_DEMO_ORIGIN` | `""` | 可选：公开演示写操作允许的 `Origin`（逗号分隔）；留空默认仅允许同源请求 |
 | `ALLOW_PRIVATE_NETWORK_URLS` | `false` | 出站 SSRF 防护开关；公开云端保持 `false`，仅隔离内网对接本地 Ollama/ERP 时设为 `true` |
 
 ---
@@ -233,8 +236,8 @@ npm run dev
 
 | 任务 | 验证内容 |
 | :--- | :--- |
-| **后端** | `ruff` 运行时致命错误门禁 → `pytest`（79 个用例）→ 再用 `tests/run_all.py` 跑一遍，证明套件不依赖 pytest |
-| **前端** | `oxlint` → `vitest`（18 个校验引擎用例）→ `tsc -b` + `vite build` 生产构建 |
+| **后端** | `ruff` 运行时致命错误门禁 → `pytest`（112 个用例）→ 再用 `tests/run_all.py` 跑一遍，证明套件不依赖 pytest |
+| **前端** | `oxlint` → `vitest`（24 个用例）→ `tsc -b` + `vite build` 生产构建 |
 
 本地运行：
 
@@ -290,7 +293,7 @@ docpulse-ai/
 │   │   ├── schemas.py           # Pydantic v2 请求响应契约
 │   │   ├── seed.py              # 内置商业模板与业务校验规则初始化
 │   │   └── main.py              # FastAPI 入口与单容器前端 SPA 托管
-│   └── tests/                   # pytest 套件（79 个用例）+ 零依赖 run_all.py 运行器
+│   └── tests/                   # pytest 套件（112 个用例）+ 零依赖 run_all.py 运行器
 ├── frontend/
 │   └── src/
 │       ├── components/          # Header, IntakeView, WorkbenchView, DocumentCanvas, DocumentAskPanel,
@@ -311,8 +314,9 @@ docpulse-ai/
 在"文档处理"真正关键的环节（坐标溯源、确定性校验、Diff 审计、HMAC 签名 Webhook、SSRF 防护）
 是生产级实现，而下列能力**明确不在当前范围内**。这些是边界，不是隐藏缺陷：
 
-- **无内置认证、无多租户隔离。** 请部署在带认证的反向代理之后（OIDC / Basic Auth / VPN），
-  或在单一团队的 VPC 内使用。任何能访问 API 的人都能读到库里的全部文档。
+- **仅提供轻量内置 HTTP Basic 账号隔离（无 OAuth / SSO / RBAC）。** Docker 与网络部署通过
+  `DOCPULSE_USERS` 强制校验 HTTP Basic 凭据，并为每个账号隔离独立 SQLite 库与文件目录；
+  但不包含 OIDC/SAML 单点登录、自助注册或细粒度角色权限，企业 IdP 集成请在前方叠加认证网关或反向代理。
 - **默认使用 SQLite。** `DATABASE_URL` 可以指向 PostgreSQL，但建表与迁移脚本只在 SQLite 上验证过。
 - **异步任务调度是进程内的。** `/upload-async` 基于 FastAPI `BackgroundTasks` 执行后台解析
   （阶段与进度 `job_stage` / `job_progress` 已持久化到数据库以支持多 worker / 重启查询，

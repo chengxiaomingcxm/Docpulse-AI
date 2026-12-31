@@ -199,6 +199,7 @@ class SystemStatusOut(BaseModel):
     providers: dict[str, dict[str, Any]]
     template_count: int
     document_count: int
+    public_demo: bool = False
 
 
 class DemoSampleInfo(BaseModel):

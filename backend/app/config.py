@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     # 演示模式：未配置外部模型 Key 时仍可完整体验样本提取与校对闭环
     enable_demo_mode: bool = True
 
+    # 公开免登录演示模式：显式通过 DOCPULSE_PUBLIC_DEMO=true 开启（仅在未配置 DOCPULSE_USERS 时生效）
+    docpulse_public_demo: bool = False
+    # 可选：公开演示允许的跨域 Origin（逗号分隔）；留空时默认仅允许当前同源 request.base_url
+    docpulse_public_demo_origin: str = ""
+
     # 出站 URL SSRF 防护开关：公开云端 Demo 默认禁止访问内网/回环/云元数据地址；
     # 私有化内网部署对接本地 Ollama / 内网 ERP 时可显式设为 true
     allow_private_network_urls: bool = False
@@ -106,11 +111,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-PUBLIC_DEMO = (
-    os.getenv("RAILWAY_PROJECT_ID") == "245030fa-3b91-4180-bf85-b16858a18aa3"
-    and os.getenv("RAILWAY_ENVIRONMENT_ID") == "fe1a4586-406c-4650-809c-8f4360c1d92a"
-    and not settings.docpulse_users
-)
+PUBLIC_DEMO = settings.docpulse_public_demo and not settings.docpulse_users
 if PUBLIC_DEMO:
     settings.enable_demo_mode = True
     # Visitors may use their own keys, never credentials from the host.

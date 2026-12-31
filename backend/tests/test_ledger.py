@@ -75,7 +75,7 @@ def test_ledger_endpoint_and_failed_retry():
             assert "SUMIFS(" in sheet["K4"].value
             assert sheet["K2"].value == 120
             with patch(
-                "app.api.documents.extract_document_fields",
+                "app.services.pipeline.extract_document_fields",
                 side_effect=ValueError("Authorization: Bearer secretABC key=hiddenKey"),
             ):
                 assert (

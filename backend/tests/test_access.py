@@ -70,9 +70,17 @@ def test_railway_visitors_are_isolated(monkeypatch):
     from app.main import app
 
     monkeypatch.setattr(access, "PUBLIC_DEMO", True)
-    base = "https://docpulse-ai-production.up.railway.app"
+    base = "https://custom-demo.example.com"
     with TestClient(app, base_url=base) as client:
-        assert client.get("/api/health").json()["template_count"] == 4
+        health = client.get("/api/health").json()
+        assert health["template_count"] == 4
+        assert health["public_demo"] is True
+        # 跨源写操作应被拦截为 403
+        blocked = client.post("/api/documents/upload-async", headers={"Origin": "https://evil.example.com"},
+                              files={"file": ("scan.png", png_bytes(), "image/png")},
+                              data={"template_id": "tpl_bill_of_lading", "provider": "demo"})
+        assert blocked.status_code == 403
+        # 同源写操作允许通过，无需硬编码特定 Railway 域名
         result = client.post("/api/documents/upload-async", headers={"Origin": base},
                              files={"file": ("scan.png", png_bytes(), "image/png")},
                              data={"template_id": "tpl_bill_of_lading", "provider": "demo"})

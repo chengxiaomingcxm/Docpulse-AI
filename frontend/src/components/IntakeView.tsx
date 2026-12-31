@@ -271,7 +271,7 @@ export function IntakeView({
               </h1>
               <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
                 {shipping ? (locale === 'zh' ? '配置视觉模型后，每票上传一个文件。核对柜数、包装、毛重与体积，再勾选提单导出 Excel。' : 'Connect a vision model, upload one file per shipment, review quantities and export Excel.') : t('heroSubtitle')}
-                {window.location.hostname === 'docpulse-ai-production.up.railway.app' && (
+                {status?.public_demo && (
                   <span className="block mt-2 text-amber-200">{locale === 'zh'
                     ? '公开演示仅使用脱敏文件。会话闲置一小时或服务重启后可能失效，请及时导出。海运提单可在模板中选择。'
                     : 'Use redacted files only. Export before one hour of inactivity or a restart. Select Bill of Lading for a shipment ledger.'}</span>

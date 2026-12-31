@@ -28,7 +28,7 @@ class TemplateBreakdownItem(BaseModel):
     template_name: str
     doc_count: int
     approved_count: int
-    avg_accuracy_pct: float
+    avg_accuracy_pct: float | None = None
     total_edits: int
 
 
@@ -49,13 +49,15 @@ class TopEditedFieldItem(BaseModel):
 
 class AnalyticsOverviewOut(BaseModel):
     total_documents: int
+    demo_documents: int = 0
+    real_documents: int = 0
     approved_documents: int
     reviewing_documents: int
     rejected_documents: int
     total_pages: int
     total_fields_extracted: int
     total_human_edits: int
-    avg_accuracy_pct: float
+    avg_accuracy_pct: float | None = None
     avg_latency_ms: int
     total_tokens: int
     estimated_cost_usd: float
@@ -71,7 +73,7 @@ def get_analytics_overview(
     lang: str | None = Query(default=None, pattern="^(zh|en)$"),
     db: Session = Depends(get_db),
 ) -> AnalyticsOverviewOut:
-    """汇总全局（或按当前语言过滤演示样本后的）ROI、AI 准确率与成本分析数据。"""
+    """汇总全局（或按当前语言过滤演示样本后的）ROI、人工一致率与真实 API 成本数据。"""
     stmt = (
         select(Document)
         .options(joinedload(Document.template), joinedload(Document.extraction))
@@ -93,6 +95,8 @@ def get_analytics_overview(
     ]
 
     total_docs = len(docs)
+    demo_docs = sum(1 for d in docs if d.is_demo_sample or d.provider == "demo")
+    real_docs = total_docs - demo_docs
     approved_docs = sum(1 for d in docs if d.status == "approved")
     reviewing_docs = sum(1 for d in docs if d.status == "reviewing")
     rejected_docs = sum(1 for d in docs if d.status == "rejected")
@@ -121,7 +125,9 @@ def get_analytics_overview(
 
     doc_ids = {d.id for d in docs}
     for d in docs:
-        tokens = (d.prompt_tokens or 0) + (d.completion_tokens or 0)
+        is_demo = bool(d.is_demo_sample or d.provider == "demo")
+        # Demo 引擎/演示样本不产生真实模型 Token 消耗，不计入总 Token 与估算费用
+        tokens = 0 if is_demo else ((d.prompt_tokens or 0) + (d.completion_tokens or 0))
         total_tokens += tokens
         if d.processing_ms and d.processing_ms > 0:
             latencies.append(d.processing_ms)
@@ -141,9 +147,11 @@ def get_analytics_overview(
         if ext:
             total_fields += ext.total_fields or 0
             total_edits += ext.modified_fields_count or 0
-            accuracy_values.append(float(ext.accuracy_score))
-            t_bucket["acc_sum"] += float(ext.accuracy_score)
-            t_bucket["acc_cnt"] += 1
+            # 仅统计已审核通过文档的人工一致率，避免未校对文档默认 1.0 虚高均分
+            if d.status == "approved":
+                accuracy_values.append(float(ext.accuracy_score))
+                t_bucket["acc_sum"] += float(ext.accuracy_score)
+                t_bucket["acc_cnt"] += 1
             t_bucket["total_edits"] += ext.modified_fields_count or 0
 
             for diff in ext.diff_records or []:
@@ -163,7 +171,7 @@ def get_analytics_overview(
     avg_acc_pct = (
         round((sum(accuracy_values) / len(accuracy_values)) * 100.0, 1)
         if accuracy_values
-        else 100.0
+        else None
     )
     avg_latency_ms = int(sum(latencies) / len(latencies)) if latencies else 0
     estimated_cost_usd = round((total_tokens / 1_000_000) * EST_USD_PER_MILLION_TOKENS, 4)
@@ -192,7 +200,7 @@ def get_analytics_overview(
                 (b["acc_sum"] / b["acc_cnt"]) * 100.0, 1
             )
             if b["acc_cnt"] > 0
-            else 100.0,
+            else None,
             total_edits=b["total_edits"],
         )
         for tid, b in sorted(
@@ -223,6 +231,8 @@ def get_analytics_overview(
 
     return AnalyticsOverviewOut(
         total_documents=total_docs,
+        demo_documents=demo_docs,
+        real_documents=real_docs,
         approved_documents=approved_docs,
         reviewing_documents=reviewing_docs,
         rejected_documents=rejected_docs,

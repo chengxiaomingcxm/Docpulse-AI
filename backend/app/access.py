@@ -148,10 +148,16 @@ class AccountAccess:
             return await self.app(scope, receive, send)
         request = Request(scope)
         if PUBLIC_DEMO:
-            if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("origin") not in (
-                None, "https://docpulse-ai-production.up.railway.app"
-            ):
-                return await Response(status_code=403)(scope, receive, send)
+            if request.method not in {"GET", "HEAD", "OPTIONS"}:
+                origin = request.headers.get("origin")
+                configured_origins = {
+                    o.strip().rstrip("/")
+                    for o in settings.docpulse_public_demo_origin.split(",")
+                    if o.strip()
+                }
+                allowed_demo_origins = configured_origins or {str(request.base_url).rstrip("/")}
+                if origin and origin.rstrip("/") not in allowed_demo_origins:
+                    return await Response(status_code=403)(scope, receive, send)
             if not (request.url.path in {"/", "/index.html"} or request.url.path.startswith(("/api/", "/static/pages/"))):
                 return await self.app(scope, receive, send)
             return await self.demo.serve(self.app, request, receive, send)

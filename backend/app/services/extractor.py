@@ -875,8 +875,8 @@ def _extract_with_demo(
             provider="demo",
             model_name="builtin-demo-engine",
             fields=fields,
-            prompt_tokens=620,
-            completion_tokens=280,
+            prompt_tokens=0,
+            completion_tokens=0,
         )
 
     # 非内置样本（真实上传文件）仅做保守文本层规则匹配：
@@ -935,6 +935,6 @@ def _extract_with_demo(
         provider="demo",
         model_name="builtin-demo-engine",
         fields=fields,
-        prompt_tokens=450,
-        completion_tokens=210,
+        prompt_tokens=0,
+        completion_tokens=0,
     )

@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import storage_root
 from app.database import SessionLocal, get_db
 from app.services.gemini import request_counter
-from app.models import BatchItem, Document, Extraction, Template
+from app.models import BatchItem, Document, Template
 from app.schemas import (
     DemoSampleInfo,
     DocumentAskRequest,
@@ -43,23 +43,20 @@ from app.schemas import (
     ReExtractRequest,
     ReviewSubmitRequest,
 )
-from app.services.classifier import classify_document_template
 from app.services.demo_samples import (
     DEMO_CATALOG_BY_LANG,
     ensure_demo_sample_pdf,
     get_demo_catalog,
 )
 from app.services.document_qa import answer_document_question
-from app.services.extractor import LOW_CONFIDENCE_THRESHOLD, extract_document_fields
-from app.services.pdf_parser import load_parsed_document_for_qa, parse_and_render_document
+from app.services.pdf_parser import load_parsed_document_for_qa
+from app.services.pipeline import (
+    create_or_update_extraction as _create_or_update_extraction,
+    run_extraction_pipeline,
+    safe_error as _safe_error,
+)
 from app.services.runtime_byok import RuntimeBYOK, extract_runtime_byok
 from app.services.validator import evaluate_validation_rules
-
-
-def _safe_error(exc):
-    text = re.sub(r"(?i)bearer\s+[^\s,\x22']+", "Bearer ***", str(exc))
-    text = re.sub(r"(?i)(bearer\s+|(?:api[_-]?key|key|token|authorization)[\x22' ]*[:=]\s*[\x22']*)[^&\s\x22',]+", r"\1***", text)
-    return re.sub(r"(?:sk-|AIza)[\w-]{12,}", "***", text)[:1500]
 
 
 router = APIRouter(prefix="/api/documents", tags=["文档任务"])
@@ -117,120 +114,30 @@ def _run_async_extraction_job(
     runtime_byok: RuntimeBYOK | None,
 ) -> None:
     """后台异步执行文档渲染、自动分类路由、多模态提取与业务校验，实时更新阶段进度。"""
+    del content_type, original_name  # 已持久化在 Document 记录上
     db = SessionLocal(bind=db_engine)
     try:
         doc = db.get(Document, doc_id)
         if not doc:
             return
 
-        _set_job_progress(doc_id, "rendering", 20, "Rendering high-DPI pages & text layer", db=db)
-        parsed = parse_and_render_document(doc_id, saved_path, content_type)
-        doc.page_count = parsed.page_count
-        doc.pages_meta = parsed.pages_meta
-        db.commit()
-
-        is_auto_route = req_tpl_id.lower() == "auto"
-        template = db.get(Template, doc.template_id)
-
-        if is_auto_route:
-            _set_job_progress(
-                doc_id, "classifying", 45, "Auto-classifying document & routing template", db=db
-            )
-            all_templates = list(
-                db.scalars(
-                    select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
-                ).all()
-            )
-            if all_templates:
-                cls_res = classify_document_template(
-                    parsed=parsed,
-                    templates=all_templates,
-                    filename=original_name,
-                    provider=provider,
-                    runtime_byok=runtime_byok,
-                )
-                routed_tpl = next((t for t in all_templates if t.id == cls_res.template_id), all_templates[0])
-                template = routed_tpl
-                doc.template_id = routed_tpl.id
-                doc.auto_classified = True
-                doc.classification_confidence = cls_res.confidence
-                doc.classification_reason = cls_res.reason
-                db.commit()
-        else:
-            _set_job_progress(doc_id, "classifying", 45, "Template schema locked", db=db)
-
-        assert template is not None
-        _set_job_progress(
-            doc_id, "extracting", 72, "Extracting structured fields & BBox grounding", db=db
-        )
-        extraction_res = extract_document_fields(
-            template=template,
-            parsed=parsed,
+        run_extraction_pipeline(
+            db,
+            doc,
+            saved_path,
+            auto_classify=req_tpl_id.lower() == "auto",
             provider=provider,
             runtime_byok=runtime_byok,
+            commit_intermediate=True,
+            on_stage=lambda stage, progress, detail: _set_job_progress(
+                doc_id, stage, progress, detail, db=db
+            ),
         )
-
-        _set_job_progress(
-            doc_id, "validating", 92, "Running math cross-checks & business rules", db=db
-        )
-        doc.provider = extraction_res.provider
-        doc.model_name = extraction_res.model_name
-        doc.processing_ms = extraction_res.processing_ms
-        doc.prompt_tokens = extraction_res.prompt_tokens
-        doc.completion_tokens = extraction_res.completion_tokens
-        doc.status = "reviewing"
-        doc.error_message = None
-
-        _create_or_update_extraction(db, doc, extraction_res.fields)
-        db.commit()
-        _set_job_progress(doc_id, "completed", 100, "Ready for review", db=db)
-    except Exception as exc:
-        doc = db.get(Document, doc_id)
-        if doc:
-            doc.status = "failed"
-            doc.error_message = _safe_error(exc)
-            db.commit()
-        _set_job_progress(doc_id, "failed", 100, _safe_error(exc), db=db)
+    except Exception:
+        # 流水线内部已落库 failed 状态与脱敏错误信息，后台任务不再向上抛出
+        return
     finally:
         db.close()
-
-
-def _create_or_update_extraction(
-    db: Session,
-    doc: Document,
-    ai_fields: list[dict],
-) -> Extraction:
-    """将提取字段持久化为 Extraction 记录（重置人工 Diff 状态）。"""
-    low_conf = sum(
-        1 for f in ai_fields if float(f.get("confidence", 1.0)) < LOW_CONFIDENCE_THRESHOLD
-    )
-    reviewed_copy = copy.deepcopy(ai_fields)
-
-    ext = doc.extraction
-    if ext is None:
-        ext = Extraction(
-            id=f"ext_{uuid.uuid4().hex}",
-            document_id=doc.id,
-            ai_fields=ai_fields,
-            reviewed_fields=reviewed_copy,
-            diff_records=[],
-            total_fields=len(ai_fields),
-            modified_fields_count=0,
-            low_confidence_count=low_conf,
-            accuracy_score=1.0,
-            reviewer_note="",
-        )
-        db.add(ext)
-    else:
-        ext.ai_fields = ai_fields
-        ext.reviewed_fields = reviewed_copy
-        ext.diff_records = []
-        ext.total_fields = len(ai_fields)
-        ext.modified_fields_count = 0
-        ext.low_confidence_count = low_conf
-        ext.accuracy_score = 1.0
-
-    return ext
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -376,103 +283,31 @@ async def upload_and_extract_document(
     runtime_byok: RuntimeBYOK | None = Depends(extract_runtime_byok),
 ) -> Document:
     """上传 PDF 或图片文件，支持 Auto-Classify 自动路由模板、高清逐页渲染与 AI 结构化坐标提取。"""
-    req_tpl_id = (template_id or "auto").strip()
-    is_auto_route = req_tpl_id.lower() == "auto"
-
-    template: Template | None = None
-    all_templates: list[Template] = []
-    if is_auto_route:
-        all_templates = list(
-            db.scalars(
-                select(Template).order_by(Template.is_builtin.desc(), Template.created_at.asc())
-            ).all()
+    req_tpl_id, template = _upload_template(db, template_id)
+    paths: list[Path] = []
+    committed = False
+    try:
+        doc, (_doc_id, saved_path, _content_type, _original_name) = await _stage_upload(
+            db, file, template, provider, paths
         )
-        if not all_templates:
-            raise HTTPException(status_code=404, detail="当前没有任何可用提取模板")
-        # 暂挂默认模板以满足外键约束，分类完成后立即替换为路由命中的模板
-        template = all_templates[0]
-    else:
-        template = db.get(Template, req_tpl_id)
-        if not template:
-            raise HTTPException(status_code=404, detail=f"提取模板不存在: {req_tpl_id}")
-
-    original_name = Path(file.filename or "document.pdf").name
-    ext = Path(original_name).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"不支持的文件格式 ({ext})，目前支持 PDF / PNG / JPG / WEBP",
-        )
-
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="上传文件不能为空")
-    if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(status_code=400, detail="单文件大小不能超过 20MB")
-
-    doc_id = f"doc_{uuid.uuid4().hex}"
-    saved_path = storage_root() / "uploads" / f"{doc_id}{ext}"
-    saved_path.write_bytes(raw_bytes)
-
-    content_type = file.content_type or (
-        "application/pdf" if ext == ".pdf" else "image/png"
-    )
-
-    doc = Document(
-        id=doc_id,
-        template_id=template.id,
-        filename=original_name,
-        content_type=content_type,
-        file_path=str(saved_path),
-        file_size=len(raw_bytes),
-        status="processing",
-        provider=provider,
-        is_demo_sample=False,
-    )
-    db.add(doc)
-    db.commit()
+        db.commit()
+        committed = True
+    finally:
+        if not committed:
+            for path in paths:
+                path.unlink(missing_ok=True)
 
     try:
-        parsed = parse_and_render_document(doc_id, saved_path, content_type)
-        doc.page_count = parsed.page_count
-        doc.pages_meta = parsed.pages_meta
-
-        # 若选择 Auto-Classify，自动识别单据类型并路由到最匹配模板
-        if is_auto_route:
-            cls_res = classify_document_template(
-                parsed=parsed,
-                templates=all_templates,
-                filename=original_name,
-                provider=provider,
-                runtime_byok=runtime_byok,
-            )
-            routed_tpl = next((t for t in all_templates if t.id == cls_res.template_id), template)
-            template = routed_tpl
-            doc.template_id = routed_tpl.id
-            doc.auto_classified = True
-            doc.classification_confidence = cls_res.confidence
-            doc.classification_reason = cls_res.reason
-
-        extraction_res = extract_document_fields(
+        run_extraction_pipeline(
+            db,
+            doc,
+            saved_path,
             template=template,
-            parsed=parsed,
+            auto_classify=req_tpl_id.lower() == "auto",
             provider=provider,
             runtime_byok=runtime_byok,
         )
-        doc.provider = extraction_res.provider
-        doc.model_name = extraction_res.model_name
-        doc.processing_ms = extraction_res.processing_ms
-        doc.prompt_tokens = extraction_res.prompt_tokens
-        doc.completion_tokens = extraction_res.completion_tokens
-        doc.status = "reviewing"
-        doc.error_message = None
-
-        _create_or_update_extraction(db, doc, extraction_res.fields)
-        db.commit()
     except Exception as exc:
-        doc.status = "failed"
-        doc.error_message = _safe_error(exc)
-        db.commit()
         raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
@@ -751,32 +586,17 @@ def load_demo_sample_document(
     db.commit()
 
     try:
-        parsed = parse_and_render_document(doc_id, saved_path, "application/pdf")
-        doc.page_count = parsed.page_count
-        doc.pages_meta = parsed.pages_meta
-
-        extraction_res = extract_document_fields(
+        run_extraction_pipeline(
+            db,
+            doc,
+            saved_path,
             template=template,
-            parsed=parsed,
             provider=provider,
+            runtime_byok=runtime_byok,
             demo_sample_key=sample_key,
             lang=lang,
-            runtime_byok=runtime_byok,
         )
-        doc.provider = extraction_res.provider
-        doc.model_name = extraction_res.model_name
-        doc.processing_ms = extraction_res.processing_ms
-        doc.prompt_tokens = extraction_res.prompt_tokens
-        doc.completion_tokens = extraction_res.completion_tokens
-        doc.status = "reviewing"
-        doc.error_message = None
-
-        _create_or_update_extraction(db, doc, extraction_res.fields)
-        db.commit()
     except Exception as exc:
-        doc.status = "failed"
-        doc.error_message = _safe_error(exc)
-        db.commit()
         raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
@@ -822,33 +642,18 @@ def re_extract_document(
                 break
 
     try:
-        parsed = parse_and_render_document(doc.id, file_path, doc.content_type)
-        doc.page_count = parsed.page_count
-        doc.pages_meta = parsed.pages_meta
-
-        extraction_res = extract_document_fields(
+        run_extraction_pipeline(
+            db,
+            doc,
+            file_path,
             template=target_template,
-            parsed=parsed,
             provider=payload.provider,
+            runtime_byok=runtime_byok,
             demo_sample_key=sample_key,
             lang=sample_lang,
-            runtime_byok=runtime_byok,
+            clear_reviewed_at=True,
         )
-        doc.provider = extraction_res.provider
-        doc.model_name = extraction_res.model_name
-        doc.processing_ms = extraction_res.processing_ms
-        doc.prompt_tokens = extraction_res.prompt_tokens
-        doc.completion_tokens = extraction_res.completion_tokens
-        doc.status = "reviewing"
-        doc.reviewed_at = None
-        doc.error_message = None
-
-        _create_or_update_extraction(db, doc, extraction_res.fields)
-        db.commit()
     except Exception as exc:
-        doc.status = "failed"
-        doc.error_message = _safe_error(exc)
-        db.commit()
         raise HTTPException(status_code=422, detail=_safe_error(exc)) from exc
 
     return _load_document_detail(db, doc.id)
